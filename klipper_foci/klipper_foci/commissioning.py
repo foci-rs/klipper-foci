@@ -568,11 +568,13 @@ class CommissioningWorkflow:
         if not self.gain_floor_timing:
             return
         name = self.driver.stepper_name
+        debug = self.driver.global_config.debug
         for entry in self.gain_floor_timing:
-            report_summary(gcmd, format_gain_floor_timing(name, entry))
+            report_detail(log, debug, format_gain_floor_timing(name, entry))
         worst = max(self.gain_floor_timing, key=lambda entry: entry["dropped_slots"])
-        report_summary(
-            gcmd,
+        report_detail(
+            log,
+            debug,
             f"FOCI {name} gain_floor_timing worst: capture={worst['capture']} "
             f"dropped={worst['dropped_slots']}",
         )

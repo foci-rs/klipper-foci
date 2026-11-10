@@ -1,5 +1,7 @@
 """Tests for commissioning timing evidence handling."""
 
+import logging
+
 import pytest
 
 from klipper_foci import commissioning
@@ -124,8 +126,19 @@ def test_rejected_timing_disables_motor_with_enable_hooks_installed():
     assert driver.state.inhibited
 
 
+COMMISSIONING_LOGGER = "klipper_foci.commissioning"
+
+
 def timing_lines(gcmd):
     return [line for line in gcmd._responses if "gain_floor_timing" in line]
+
+
+def logged_timing_lines(caplog):
+    return [
+        record.message
+        for record in caplog.records
+        if record.name == COMMISSIONING_LOGGER and "gain_floor_timing" in record.message
+    ]
 
 
 def test_gain_floor_timing_line_has_exact_fields():
@@ -140,8 +153,9 @@ def test_gain_floor_timing_line_has_exact_fields():
     )
 
 
-def test_success_reports_every_capture_and_the_worst():
+def test_success_logs_every_capture_and_the_worst_without_console_output(caplog):
     driver = make_driver()
+    driver.global_config.debug = True
     driver.printer._objects["configfile"] = MockConfigFile()
     drops = [1, 0, 5, 2]
 
@@ -155,9 +169,11 @@ def test_success_reports_every_capture_and_the_worst():
 
     driver.protocol.commands.commission.send = drive_success
     gcmd = MockGCmd({"PROFILE": "balanced"})
-    driver.commissioning.commission(gcmd)
+    with caplog.at_level(logging.INFO, logger=COMMISSIONING_LOGGER):
+        driver.commissioning.commission(gcmd)
 
-    lines = timing_lines(gcmd)
+    assert timing_lines(gcmd) == []
+    lines = logged_timing_lines(caplog)
     name = driver.stepper_name
     assert len(lines) == 5
     for capture, line in enumerate(lines[:4]):
@@ -165,8 +181,27 @@ def test_success_reports_every_capture_and_the_worst():
     assert lines[4] == f"FOCI {name} gain_floor_timing worst: capture=2 dropped=5"
 
 
-def test_coverage_failure_reports_captures_and_names_the_failing_one():
+def test_success_logs_nothing_when_debug_is_disabled(caplog):
     driver = make_driver()
+    driver.printer._objects["configfile"] = MockConfigFile()
+
+    def drive_success(_args):
+        driver.commissioning.handle_gain_floor_timing(gain_floor_timing_reply(capture=0))
+        driver.commissioning.result = complete_commission_result()
+        driver.commissioning.done = True
+
+    driver.protocol.commands.commission.send = drive_success
+    gcmd = MockGCmd({"PROFILE": "balanced"})
+    with caplog.at_level(logging.INFO, logger=COMMISSIONING_LOGGER):
+        driver.commissioning.commission(gcmd)
+
+    assert logged_timing_lines(caplog) == []
+    assert timing_lines(gcmd) == []
+
+
+def test_coverage_failure_logs_captures_and_keeps_the_error_suffix(caplog):
+    driver = make_driver()
+    driver.global_config.debug = True
 
     def drive_failure(_args):
         for capture in range(2):
@@ -188,17 +223,23 @@ def test_coverage_failure_reports_captures_and_names_the_failing_one():
     driver.protocol.commands.commission.send = drive_failure
     gcmd = MockGCmd({"PROFILE": "balanced"})
 
-    with pytest.raises(CommandError) as raised:
+    with (
+        caplog.at_level(logging.INFO, logger=COMMISSIONING_LOGGER),
+        pytest.raises(CommandError) as raised,
+    ):
         driver.commissioning.commission(gcmd)
 
     assert (
         "(capture 2: dropped 9, first dropped slot 41, analog 2 spans 150 us, usb 7 spans 90 us)"
     ) in str(raised.value)
-    assert len([line for line in timing_lines(gcmd) if "gain_floor_timing:" in line]) == 3
+    assert timing_lines(gcmd) == []
+    logged = logged_timing_lines(caplog)
+    assert len([line for line in logged if "gain_floor_timing:" in line]) == 3
 
 
-def test_failure_without_captures_prints_no_timing_lines():
+def test_failure_without_captures_logs_no_timing_lines(caplog):
     driver = make_driver()
+    driver.global_config.debug = True
 
     def drive_failure(_args):
         driver.commissioning.handle_commission_phase({"phase": 0, "status": 113})
@@ -206,14 +247,19 @@ def test_failure_without_captures_prints_no_timing_lines():
     driver.protocol.commands.commission.send = drive_failure
     gcmd = MockGCmd({"PROFILE": "balanced"})
 
-    with pytest.raises(CommandError):
+    with (
+        caplog.at_level(logging.INFO, logger=COMMISSIONING_LOGGER),
+        pytest.raises(CommandError),
+    ):
         driver.commissioning.commission(gcmd)
 
     assert timing_lines(gcmd) == []
+    assert logged_timing_lines(caplog) == []
 
 
-def test_second_run_does_not_show_previous_captures():
+def test_second_run_does_not_log_previous_captures(caplog):
     driver = make_driver()
+    driver.global_config.debug = True
     driver.printer._objects["configfile"] = MockConfigFile()
     captures = [2]
 
@@ -226,7 +272,10 @@ def test_second_run_does_not_show_previous_captures():
     driver.protocol.commands.commission.send = drive_success
     driver.commissioning.commission(MockGCmd({"PROFILE": "balanced"}))
     captures[0] = 0
+    caplog.clear()
     second = MockGCmd({"PROFILE": "balanced"})
-    driver.commissioning.commission(second)
+    with caplog.at_level(logging.INFO, logger=COMMISSIONING_LOGGER):
+        driver.commissioning.commission(second)
 
+    assert logged_timing_lines(caplog) == []
     assert timing_lines(second) == []
