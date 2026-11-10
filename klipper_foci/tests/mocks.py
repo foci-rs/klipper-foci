@@ -781,3 +781,23 @@ def timing_reply(method=0, status=1, **overrides):
     }
     reply.update(overrides)
     return reply
+
+
+def gain_floor_timing_reply(**overrides):
+    reply = {
+        "oid": 1,
+        "capture": 0,
+        "result": 0,
+        "dropped_slots": 0,
+        "valid_samples": 64,
+        "first_dropped_slot": 255,
+        "max_lateness_us": 11,
+        "max_service_us": 22,
+        "max_spi_wall_us": 33,
+        "analog_spans": 1,
+        "analog_busy_us": 44,
+        "usb_spans": 2,
+        "usb_busy_us": 55,
+    }
+    reply.update(overrides)
+    return reply

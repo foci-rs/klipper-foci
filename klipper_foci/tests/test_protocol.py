@@ -389,6 +389,15 @@ def test_commissioning_registers_timing_reply():
     assert ("foci_commission_timing", driver.oid) in response_names(serial)
 
 
+def test_commissioning_registers_gain_floor_timing_reply():
+    driver = make_driver()
+    serial = MockSerial()
+
+    register_commissioning_responses(serial, driver, driver.oid)
+
+    assert ("foci_gain_floor_timing", driver.oid) in response_names(serial)
+
+
 def test_diagnostic_only_registration_excludes_inductance_replies():
     driver = make_driver()
     serial = MockSerial()

@@ -398,6 +398,23 @@ def decode_timing_summary(packed: int) -> dict:
     }
 
 
+def format_gain_floor_timing(stepper_name: str, entry: dict) -> str:
+    """Format one gain-floor capture timing reply as an operator line.
+
+    A first dropped slot of 255 means the firmware saw no dropped slot.
+    """
+    first = "none" if entry["first_dropped_slot"] == 255 else entry["first_dropped_slot"]
+    return (
+        f"FOCI {stepper_name} gain_floor_timing: capture={entry['capture']} "
+        f"result={entry['result']} dropped={entry['dropped_slots']} "
+        f"valid={entry['valid_samples']} first_dropped={first} "
+        f"max_lateness_us={entry['max_lateness_us']} max_service_us={entry['max_service_us']} "
+        f"max_spi_wall_us={entry['max_spi_wall_us']} analog_spans={entry['analog_spans']} "
+        f"analog_busy_us={entry['analog_busy_us']} usb_spans={entry['usb_spans']} "
+        f"usb_busy_us={entry['usb_busy_us']}"
+    )
+
+
 def format_timing_evidence(method_name: str, evidence: dict) -> str:
     """Format one detailed timing reply without changing microsecond units."""
     status = evidence["status"]
@@ -492,6 +509,7 @@ class CommissioningWorkflow:
         self.error_code = 0
         self.details: list[dict] = []
         self.timing_by_method: dict[int, dict] = {}
+        self.gain_floor_timing: list[dict] = []
 
     def clear_details(self) -> None:
         """Clear structured commissioning diagnostic details."""
@@ -541,6 +559,27 @@ class CommissioningWorkflow:
     def clear_timing_evidence(self) -> None:
         """Clear detailed timing replies from the current or prior run."""
         self.timing_by_method = {}
+
+    def handle_gain_floor_timing(self, params: dict) -> None:
+        """Collect one gain-floor capture timing reply from firmware."""
+        self.gain_floor_timing.append(dict(params))
+
+    def _report_gain_floor_timing(self, gcmd) -> None:
+        """Print one line per gain-floor capture plus the worst capture."""
+        if not self.gain_floor_timing:
+            return
+        name = self.driver.stepper_name
+        for entry in self.gain_floor_timing:
+            report_summary(gcmd, format_gain_floor_timing(name, entry))
+        worst = self.gain_floor_timing[0]
+        for entry in self.gain_floor_timing[1:]:
+            if entry["dropped_slots"] > worst["dropped_slots"]:
+                worst = entry
+        report_summary(
+            gcmd,
+            f"FOCI {name} gain_floor_timing worst: capture={worst['capture']} "
+            f"dropped={worst['dropped_slots']}",
+        )
 
     def consume_timing_evidence(self, packed: int) -> dict[int, dict]:
         """Validate detailed replies against a terminal summary and consume them."""
@@ -613,6 +652,7 @@ class CommissioningWorkflow:
             status = result.get("status", 255)
             if status > 1:
                 error_name = self.format_commission_failure(status)
+                self._report_gain_floor_timing(gcmd)
                 if status == 18:
                     self.handle_chip_reset_detected()
                 else:
@@ -631,6 +671,7 @@ class CommissioningWorkflow:
             self._report_commission_success(gcmd, result, status)
         finally:
             self.clear_timing_evidence()
+            self.gain_floor_timing = []
             self.driver.state.release()
 
     def _clear_reply_caches(self) -> None:
@@ -657,6 +698,7 @@ class CommissioningWorkflow:
         self.last_phase_id = None
         self.clear_details()
         self.clear_timing_evidence()
+        self.gain_floor_timing = []
 
         # Clear any resistance-reply cache left over from a standalone
         # FOCI_RESISTANCE_TEST run before this commission's firmware
@@ -709,6 +751,7 @@ class CommissioningWorkflow:
                     phrase = format_encoder_direction_failure(self.details)
                 else:
                     phrase = operator_failure_phrase(self.error_code)
+                self._report_gain_floor_timing(gcmd)
                 report_summary(
                     gcmd,
                     f"FOCI_SETUP {self.driver.stepper_name}: FAILED, {phrase}.",
@@ -792,6 +835,7 @@ class CommissioningWorkflow:
         self.driver.state.runtime_status = "commissioned"
 
     def _report_commission_success(self, gcmd, result: dict, status: int) -> None:
+        self._report_gain_floor_timing(gcmd)
         report_summary(
             gcmd,
             f"FOCI_SETUP {self.driver.stepper_name}: SUCCEEDED, resistance/inductance "
@@ -838,6 +882,17 @@ class CommissioningWorkflow:
             )
             if detail is not None:
                 return f"{error_name} ({detail})"
+        if status == 113:
+            failing = [entry for entry in self.gain_floor_timing if entry["result"] == 113]
+            if failing:
+                entry = failing[-1]
+                return (
+                    f"{error_name} (capture {entry['capture']}: dropped "
+                    f"{entry['dropped_slots']}, first dropped slot "
+                    f"{entry['first_dropped_slot']}, analog {entry['analog_spans']} spans "
+                    f"{entry['analog_busy_us']} us, usb {entry['usb_spans']} spans "
+                    f"{entry['usb_busy_us']} us)"
+                )
         return error_name
 
     def on_commission_failure(self, failure: str | None = None) -> None:
