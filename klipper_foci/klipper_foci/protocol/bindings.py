@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import weakref
 
-from ..diagnostics.formatting import format_stepper_event
+from ..diagnostics.formatting import format_stepper_event, stepper_event_always_logged
 from ..report import report_detail
 
 log = logging.getLogger(__name__)
@@ -235,8 +235,10 @@ def register_stepper_event_response(mcu, driver) -> None:
             if owner is not None:
                 owner.diagnostics.handle_stepper_event(params)
                 return
-            debug = any(d.global_config.debug for d in routes.values())
-            report_detail(log, debug, format_stepper_event(f"mcu {mcu_name}", params))
+            enabled = stepper_event_always_logged(params) or any(
+                d.global_config.debug for d in routes.values()
+            )
+            report_detail(log, enabled, format_stepper_event(f"mcu {mcu_name}", params))
 
         serial.register_response(handle_stepper_event, "foci_stepper_event")
     routes[int(driver.channel)] = driver

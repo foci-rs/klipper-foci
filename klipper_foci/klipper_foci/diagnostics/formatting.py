@@ -10,7 +10,16 @@ STEPPER_EVENT_REASON_NAMES: dict[int, str] = {
     5: "p1_stop",
     6: "reset_step_clock",
     7: "tmc_disable_signal",
+    8: "compare_forced",
 }
+
+# Reasons logged without [foci] debug: rare, and the only evidence the event happened.
+ALWAYS_LOGGED_STEPPER_EVENT_REASONS = frozenset({8})
+
+
+def stepper_event_always_logged(params: dict) -> bool:
+    """Return whether a stepper event is logged regardless of [foci] debug."""
+    return params.get("reason", 0) in ALWAYS_LOGGED_STEPPER_EVENT_REASONS
 
 
 def stepper_dir_inverted(stepper) -> bool:

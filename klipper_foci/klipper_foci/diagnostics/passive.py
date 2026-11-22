@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from ..report import report_detail
-from .formatting import format_stepper_event
+from .formatting import format_stepper_event, stepper_event_always_logged
 
 log = logging.getLogger(__name__)
 
@@ -18,6 +18,8 @@ class PassiveDiagnostics:
 
     def handle_stepper_event(self, params: dict) -> None:
         """Handle bounded firmware stepper diagnostics: per-step noise, klippy.log
-        only, gated behind [foci] debug -- see report.report_detail."""
+        only, gated behind [foci] debug -- see report.report_detail. Reasons in
+        ALWAYS_LOGGED_STEPPER_EVENT_REASONS are logged regardless."""
         message = format_stepper_event(self.driver.stepper_name, params)
-        report_detail(log, self.driver.global_config.debug, message)
+        enabled = self.driver.global_config.debug or stepper_event_always_logged(params)
+        report_detail(log, enabled, message)

@@ -72,3 +72,16 @@ def test_stepper_event_for_unmapped_channel_names_the_mcu(caplog):
     assert "channel=7" in message
     assert "stepper_x" not in message
     assert "stepper_y" not in message
+
+
+def test_forced_compare_event_for_unmapped_channel_is_logged_without_debug(caplog):
+    mcu, drivers = _bind_two_channels()
+    for driver in drivers:
+        driver.global_config.debug = False
+    (dispatch,) = _stepper_event_callbacks(mcu)
+
+    with caplog.at_level(logging.INFO):
+        dispatch({**_event(7), "reason": 8})
+
+    (message,) = [r.message for r in caplog.records]
+    assert message.startswith("FOCI_STEPPER_EVENT mcu ouroboros reason=compare_forced(8)")

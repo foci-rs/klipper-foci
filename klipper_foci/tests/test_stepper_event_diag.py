@@ -85,3 +85,33 @@ def test_stepper_event_handler_formats_unknown_reason_without_crashing(caplog):
 
     assert "reason=unknown(99)" in caplog.records[-1].message
     assert "stepper_y" in caplog.records[-1].message
+
+
+def test_forced_compare_event_is_logged_without_debug(caplog):
+    """A forced step-timer compare is rare and is the only field evidence of a
+    recovered timer stall, so it reaches klippy.log with [foci] debug off."""
+    driver = make_driver(stepper_name="stepper_y")
+    gcode = MockGCode()
+    driver.printer._objects["gcode"] = gcode
+
+    with caplog.at_level(logging.INFO, logger="klipper_foci.diagnostics.passive"):
+        driver.diagnostics.handle_stepper_event(
+            {
+                "reason": 8,
+                "channel": 1,
+                "position": 512,
+                "clock": 987654,
+                "timer_active": 1,
+                "queue_len": 65535,
+                "direction": 0,
+                "data0": 384,
+                "data1": 3,
+            }
+        )
+
+    assert gcode._responses == []
+    assert [record.message for record in caplog.records] == [
+        "FOCI_STEPPER_EVENT stepper_y reason=compare_forced(8) channel=1 "
+        "pos=512 clock=987654 timer_active=1 queue_len=65535 dir=0 "
+        "data0=384 data1=3"
+    ]
