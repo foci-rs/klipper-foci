@@ -444,8 +444,9 @@ class MockSerial:
 class MockMCU:
     """Mock Klipper MCU object with config-build callbacks."""
 
-    def __init__(self, name="foci", allowed_pins=None, constants=None):
+    def __init__(self, name="foci", allowed_pins=None, constants=None, missing_commands=()):
         self.name = name
+        self.missing_commands = frozenset(missing_commands)
         self.allowed_pins = set(allowed_pins) if allowed_pins is not None else None
         self.constants = (
             {"FOCI_MAX_RUN_CURRENT_MA": 10_000} if constants is None else dict(constants)
@@ -477,6 +478,8 @@ class MockMCU:
 
     def lookup_command(self, _fmt, cq=None):
         self.command_formats.append(_fmt)
+        if _fmt.split(" ", 1)[0] in self.missing_commands:
+            raise MockDictionaryError(_fmt)
         return MockCommand()
 
     def try_lookup_command(self, fmt):
@@ -692,6 +695,9 @@ def make_driver(
     driver.stepper_oid = None
     driver.channel = 0
     driver.max_run_current_ma = 10_000
+    driver.idle_flux_ma = 0
+    driver.idle_flux_note = ""
+    driver.idle_flux_degraded = False
     driver.mcu_bound_hooks = []
     driver.global_config = SimpleNamespace(debug=False)
 

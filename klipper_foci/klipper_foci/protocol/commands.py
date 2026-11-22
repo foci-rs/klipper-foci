@@ -144,6 +144,8 @@ class FociMcuCommands:
             oid=oid,
         )
         self.set_current = mcu.lookup_command("tmc_set_current oid=%c run_ma=%u")
+        # Absent on firmware that predates the idle flux hold; the driver warns once at connect.
+        self.set_idle_flux = mcu.try_lookup_command("tmc_set_idle_flux oid=%c flux_ma=%u")
         self.set_motion_scale = mcu.lookup_command(
             "tmc_set_motion_scale oid=%c channel=%c encoder_ppr=%u planner_steps_per_rev=%u"
         )

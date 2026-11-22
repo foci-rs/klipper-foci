@@ -20,6 +20,10 @@ class FociProtocol:
     def set_current(self, run_ma: int) -> None:
         self.commands.set_current.send([self.driver.oid, run_ma])
 
+    def set_idle_flux(self, flux_ma: int) -> None:
+        """Send the standing flux hold in milliamps RMS; the firmware applies it when arming."""
+        self.commands.set_idle_flux.send([self.driver.oid, flux_ma])
+
     def set_voltage_limit(self, voltage_limit: int) -> None:
         self.commands.set_voltage_limit.send([self.driver.oid, voltage_limit])
 
@@ -191,6 +195,7 @@ class FociProtocol:
         self,
         *,
         current_ma: int,
+        idle_flux_ma: int | None = None,
         voltage_limit: int,
         channel: int,
         encoder_ppr: int,
@@ -205,6 +210,8 @@ class FociProtocol:
     ) -> None:
         """Apply connect-time firmware configuration in the existing order."""
         self.set_current(current_ma)
+        if idle_flux_ma is not None:
+            self.set_idle_flux(idle_flux_ma)
         self.set_voltage_limit(voltage_limit)
         self.query_adc_vm_offset()
         self.set_motion_scale(

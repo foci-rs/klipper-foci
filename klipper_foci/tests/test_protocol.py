@@ -543,6 +543,49 @@ def test_configure_startup_sends_existing_connect_payload_order():
     assert driver.state.adc_vm_offset_raw == 33662
 
 
+def test_configure_startup_sends_idle_flux_right_after_set_current():
+    driver = make_driver()
+    calls = install_recording_commands(
+        driver.protocol.commands,
+        [
+            "set_current",
+            "set_idle_flux",
+            "set_voltage_limit",
+            "query_adc_vm_offset",
+            "set_motion_scale",
+            "set_encoder_dir",
+            "set_velocity_filter",
+            "set_torque_filter",
+            "set_position_filter",
+            "set_flux_filter",
+            "set_velocity_feedforward",
+            "config_homing",
+        ],
+        responses={"query_adc_vm_offset": {"offset_raw": 33662, "sample_count": 8, "status": 0}},
+    )
+
+    driver.protocol.configure_startup(
+        current_ma=800,
+        idle_flux_ma=425,
+        voltage_limit=16000,
+        channel=0,
+        encoder_ppr=1000,
+        planner_steps_per_rev=3200,
+        encoder_reversed=False,
+        pid_gains=None,
+        filter_hz={"velocity": None, "torque": None, "position": None, "flux": None},
+        position_gains=None,
+        velocity_feedforward=(False, 0),
+        velocity_limit=None,
+        homing=(0, 0, 0, 0),
+    )
+
+    assert calls[:2] == [
+        ("set_current", [driver.oid, 800]),
+        ("set_idle_flux", [driver.oid, 425]),
+    ]
+
+
 def test_configure_startup_skips_unset_optional_payloads():
     driver = make_driver()
     commands = driver.protocol.commands

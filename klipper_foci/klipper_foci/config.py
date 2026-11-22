@@ -70,6 +70,7 @@ class FociDriverConfig:
     voltage_limit: int
     encoder_reversed: bool
     homing_current: float
+    idle_flux_current: float | None
     stall_ceiling_mm: float
     stall_margin_mm: float
     stall_persistence: int
@@ -203,6 +204,7 @@ class _CurrentAndEncoder:
     voltage_limit: int
     encoder_reversed: bool
     homing_current: float
+    idle_flux_current: float | None
 
 
 @dataclass(frozen=True)
@@ -299,12 +301,19 @@ def _parse_current_and_encoder(config) -> _CurrentAndEncoder:
             f"{HOMING_CURRENT_MARGIN_AMPS:.3f} below run_current {run_current:.3f} "
             "(omit homing_current to disable the homing clamp)"
         )
+    idle_flux_current = config.getfloat("idle_flux_current", None, minval=0.0)
+    if idle_flux_current is not None and idle_flux_current > run_current / 2.0:
+        raise config.error(
+            f"idle_flux_current {idle_flux_current:.3f} in [{name}] must not exceed half of "
+            f"run_current {run_current:.3f}"
+        )
     return _CurrentAndEncoder(
         run_current=run_current,
         encoder_ppr=encoder_ppr,
         voltage_limit=voltage_limit,
         encoder_reversed=encoder_reversed,
         homing_current=homing_current,
+        idle_flux_current=idle_flux_current,
     )
 
 

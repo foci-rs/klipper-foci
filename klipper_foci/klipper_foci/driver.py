@@ -5,6 +5,7 @@
 #
 # Register reference: TMC4671-LA datasheet rev 2.08
 
+import logging
 from collections.abc import Callable
 
 from .commissioning import (
@@ -18,7 +19,7 @@ from .config import (
     stall_margin_units,
     validate_runtime_config,
 )
-from .constants import FOCI_MAX_RUN_CURRENT_MA_CONSTANT
+from .constants import FOCI_DEFAULT_IDLE_FLUX_MA_CONSTANT, FOCI_MAX_RUN_CURRENT_MA_CONSTANT
 from .controls import (
     ControlsWorkflow,
 )
@@ -50,6 +51,9 @@ class FociDriver:
         self.oid: int | None = None
         self.stepper_oid: int | None = None
         self.max_run_current_ma: int | None = None
+        self.idle_flux_ma: int = 0
+        self.idle_flux_note: str = ""
+        self.idle_flux_degraded: bool = False
 
         self.mcu_bound_hooks: list[Callable[[FociDriver], None]] = []
         self.protocol = FociProtocol(self)
@@ -134,6 +138,47 @@ class FociDriver:
                 f"[{self.name}] run_current {self.settings.run_current:.3f} A exceeds the "
                 f"{self.max_run_current_ma / 1000.0:.3f} A cap of MCU {self.mcu.get_name()}"
             )
+        self.idle_flux_ma, self.idle_flux_note = self._resolve_idle_flux(run_ma)
+
+    def _resolve_idle_flux(self, run_ma: int) -> tuple[int, str]:
+        """Return the standing flux hold in milliamps RMS and a note for the connect-time line.
+
+        An explicit `idle_flux_current` wins, including zero. Otherwise the board default applies,
+        limited to half of the run current. With no `tmc_set_idle_flux` command on the firmware the
+        hold is zero.
+        """
+        half_run_ma = run_ma // 2
+        explicit = self.config.idle_flux_current
+        if explicit is not None:
+            wanted = min(int(explicit * 1000.0), half_run_ma)
+            note = f"{wanted} mA RMS from idle_flux_current"
+        else:
+            default = self._read_idle_flux_default()
+            wanted = min(default, half_run_ma)
+            note = f"{wanted} mA RMS (board default)"
+            if wanted < default:
+                self.idle_flux_degraded = True
+                note = (
+                    f"{wanted} mA RMS, the board default {default} mA reduced to half of "
+                    f"run_current {self.settings.run_current:.3f} A"
+                )
+        if self.protocol.commands.set_idle_flux is None:
+            if wanted > 0:
+                self.idle_flux_degraded = True
+                return 0, (
+                    f"0 mA RMS: the firmware lacks tmc_set_idle_flux, so the {wanted} mA hold "
+                    "cannot be applied; update the firmware"
+                )
+            return 0, "0 mA RMS (firmware lacks tmc_set_idle_flux)"
+        return wanted, note
+
+    def _read_idle_flux_default(self) -> int:
+        """Return the board's default hold in milliamps, or 0 when the MCU does not report one."""
+        raw = self.mcu.get_constants().get(FOCI_DEFAULT_IDLE_FLUX_MA_CONSTANT)
+        try:
+            return max(int(raw), 0)
+        except (TypeError, ValueError):
+            return 0
 
     def _read_run_current_cap(self) -> int:
         """Return the board's run current cap in milliamps from the MCU dictionary."""
@@ -189,6 +234,9 @@ class FociDriver:
             )
         self.protocol.configure_startup(
             current_ma=run_ma,
+            idle_flux_ma=(
+                self.idle_flux_ma if self.protocol.commands.set_idle_flux is not None else None
+            ),
             voltage_limit=settings.voltage_limit,
             channel=self.channel,
             encoder_ppr=parsed.encoder_ppr,
@@ -213,7 +261,15 @@ class FociDriver:
             ),
         )
         self._report_motion_scale_mapping()
+        self._report_idle_flux()
         self.homing.apply_initial_state()
+
+    def _report_idle_flux(self) -> None:
+        """Print the idle flux hold that was sent, or why it was not."""
+        line = f"[foci {self.stepper_name}] idle flux hold: {self.idle_flux_note}"
+        if self.idle_flux_degraded:
+            logging.warning(line)
+        self.printer.lookup_object("gcode").respond_info(line)
 
     def _report_motion_scale_mapping(self) -> None:
         """Explain the deterministic startup mapping without overriding firmware."""

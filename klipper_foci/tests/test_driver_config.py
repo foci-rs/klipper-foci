@@ -35,6 +35,7 @@ CONFIG_FIELD_NAMES = {
     "voltage_limit",
     "encoder_reversed",
     "homing_current",
+    "idle_flux_current",
     "stall_ceiling_mm",
     "stall_margin_mm",
     "stall_persistence",
@@ -249,6 +250,165 @@ def test_identify_requires_the_board_cap_constant():
 def test_identify_rejects_unusable_board_cap_constant(bad):
     with pytest.raises(CommandError, match="FOCI_MAX_RUN_CURRENT_MA"):
         identify_with_cap(0.8, {"FOCI_MAX_RUN_CURRENT_MA": bad})
+
+
+def test_parse_driver_config_idle_flux_current_defaults_to_none():
+    _printer, _chips, _sections, config = make_foci_config()
+
+    assert parse_driver_config(config).idle_flux_current is None
+
+
+def test_parse_driver_config_accepts_explicit_idle_flux_of_zero_and_of_half_run_current():
+    _printer, _chips, _sections, config = make_foci_config(
+        foci_values={"run_current": 2.0, "idle_flux_current": 0}
+    )
+    assert parse_driver_config(config).idle_flux_current == 0.0
+
+    _printer, _chips, _sections, config = make_foci_config(
+        foci_values={"run_current": 2.0, "idle_flux_current": 1.0}
+    )
+    assert parse_driver_config(config).idle_flux_current == 1.0
+
+
+def test_parse_driver_config_rejects_idle_flux_above_half_run_current():
+    _printer, _chips, _sections, config = make_foci_config(
+        foci_values={"run_current": 2.0, "idle_flux_current": 1.001}
+    )
+
+    with pytest.raises(CommandError, match=r"idle_flux_current 1\.001.*half.*run_current 2\.000"):
+        parse_driver_config(config)
+
+
+def identify_with_idle_flux(run_current, constants, idle_flux_current=None, missing=()):
+    chips = {"foci": MockMCU("foci", constants=constants, missing_commands=missing)}
+    values = {"run_current": run_current}
+    if idle_flux_current is not None:
+        values["idle_flux_current"] = idle_flux_current
+    printer, _chips, sections, _config = make_foci_config(foci_values=values, chips=chips)
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+    driver._handle_mcu_identify()
+    return driver
+
+
+BOARD_CONSTANTS = {"FOCI_MAX_RUN_CURRENT_MA": 10_000, "FOCI_DEFAULT_IDLE_FLUX_MA": 425}
+
+
+def test_identify_uses_the_board_default_idle_flux():
+    driver = identify_with_idle_flux(2.3, BOARD_CONSTANTS)
+
+    assert driver.idle_flux_ma == 425
+    assert "board default" in driver.idle_flux_note
+
+
+def test_identify_caps_the_board_default_at_half_the_run_current_and_says_so():
+    driver = identify_with_idle_flux(0.3, BOARD_CONSTANTS)
+
+    assert driver.idle_flux_ma == 150
+    assert "150 mA" in driver.idle_flux_note
+    assert "half" in driver.idle_flux_note
+
+
+def test_identify_explicit_idle_flux_overrides_the_board_default_including_zero():
+    assert identify_with_idle_flux(2.3, BOARD_CONSTANTS, idle_flux_current=0).idle_flux_ma == 0
+    assert identify_with_idle_flux(2.3, BOARD_CONSTANTS, idle_flux_current=0.3).idle_flux_ma == 300
+
+
+def test_identify_without_the_default_constant_uses_zero_unless_the_option_is_set():
+    constants = {"FOCI_MAX_RUN_CURRENT_MA": 10_000}
+
+    assert identify_with_idle_flux(2.3, constants).idle_flux_ma == 0
+    assert identify_with_idle_flux(2.3, constants, idle_flux_current=0.2).idle_flux_ma == 200
+
+
+def test_identify_forces_zero_when_the_firmware_lacks_the_command():
+    driver = identify_with_idle_flux(2.3, BOARD_CONSTANTS, missing=("tmc_set_idle_flux",))
+
+    assert driver.idle_flux_ma == 0
+    assert "tmc_set_idle_flux" in driver.idle_flux_note
+
+
+def test_handle_connect_sends_the_idle_flux_hold_and_reports_it_once():
+    printer, _chips, sections, _config = make_foci_config(
+        foci_values={"run_current": 2.3},
+        chips={"foci": MockMCU("foci", constants=BOARD_CONSTANTS)},
+    )
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+    driver._handle_mcu_identify()
+
+    driver._handle_connect()
+
+    cmds = driver.protocol.commands
+    assert cmds.set_idle_flux.last_args == [10, 425]
+    assert cmds.set_idle_flux.call_count == 1
+    lines = [m for m in printer.lookup_object("gcode")._responses if "idle flux" in m]
+    assert len(lines) == 1
+    assert "425 mA" in lines[0]
+
+
+def test_handle_connect_sends_the_reduced_default_and_reports_the_reduction_once():
+    printer, _chips, sections, _config = make_foci_config(
+        foci_values={"run_current": 0.3},
+        chips={"foci": MockMCU("foci", constants=BOARD_CONSTANTS)},
+    )
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+    driver._handle_mcu_identify()
+
+    driver._handle_connect()
+
+    assert driver.protocol.commands.set_idle_flux.last_args == [10, 150]
+    lines = [m for m in printer.lookup_object("gcode")._responses if "idle flux" in m]
+    assert len(lines) == 1
+    assert "150 mA" in lines[0] and "reduced" in lines[0]
+
+
+def test_handle_connect_logs_a_warning_when_the_hold_is_reduced_or_unavailable(caplog):
+    printer, _chips, sections, _config = make_foci_config(
+        foci_values={"run_current": 0.3},
+        chips={"foci": MockMCU("foci", constants=BOARD_CONSTANTS)},
+    )
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+    driver._handle_mcu_identify()
+
+    with caplog.at_level("WARNING"):
+        driver._handle_connect()
+
+    assert [r.message for r in caplog.records if "idle flux" in r.message] == [
+        "[foci stepper_x] idle flux hold: 150 mA RMS, the board default 425 mA reduced to half of "
+        "run_current 0.300 A"
+    ]
+
+
+def test_handle_connect_logs_no_warning_when_the_hold_is_as_configured(caplog):
+    printer, _chips, sections, _config = make_foci_config(
+        foci_values={"run_current": 2.3},
+        chips={"foci": MockMCU("foci", constants=BOARD_CONSTANTS)},
+    )
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+    driver._handle_mcu_identify()
+
+    with caplog.at_level("WARNING"):
+        driver._handle_connect()
+
+    assert not [r for r in caplog.records if "idle flux" in r.message]
+
+
+def test_handle_connect_sends_nothing_and_reports_once_when_the_command_is_missing():
+    printer, _chips, sections, _config = make_foci_config(
+        foci_values={"run_current": 2.3},
+        chips={
+            "foci": MockMCU(
+                "foci", constants=BOARD_CONSTANTS, missing_commands=("tmc_set_idle_flux",)
+            )
+        },
+    )
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+    driver._handle_mcu_identify()
+
+    driver._handle_connect()
+
+    assert driver.protocol.commands.set_idle_flux is None
+    lines = [m for m in printer.lookup_object("gcode")._responses if "tmc_set_idle_flux" in m]
+    assert len(lines) == 1
 
 
 def test_parse_driver_config_accepts_largest_encoder_ppr_that_fits_quadrature():
