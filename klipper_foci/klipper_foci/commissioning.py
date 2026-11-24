@@ -34,6 +34,13 @@ TROUBLESHOOTING_DOC_LINKS: dict[int, str] = dict.fromkeys(
     [*range(19, 32), 73, 122], "docs/troubleshooting/resistance-identification.md"
 )
 
+# Failure codes for which a repeat run has been observed to pass: thermal drift (24), resistance
+# timing rejection (32), inductance velocity timeout (48), gain-floor coverage (113) and axis not
+# at rest (125). Add a code only when a repeat is observed to pass.
+TRANSIENT_FAILURE_CODES: frozenset[int] = frozenset({24, 32, 48, 113, 125})
+
+TRANSIENT_FAILURE_ADVICE = "Send M84, wait at least 45 seconds, then run FOCI_SETUP again."
+
 RESISTANCE_MEASUREMENT_UNSUPPORTED_CODES: frozenset[int] = frozenset({23, 28, 31})
 
 INNER_WARNING_GAIN_FLOOR_SKIPPED = 1 << 7
@@ -655,6 +662,7 @@ class CommissioningWorkflow:
             status = result.get("status", 255)
             if status > 1:
                 error_name = self.format_commission_failure(status)
+                self._report_commission_diagnostics()
                 self._report_gain_floor_timing(gcmd)
                 if status == 18:
                     self.handle_chip_reset_detected()
@@ -665,6 +673,7 @@ class CommissioningWorkflow:
                     f"FOCI_SETUP {self.driver.stepper_name}: FAILED, "
                     f"{operator_failure_phrase(status)}.",
                 )
+                self._report_rerun_advice(gcmd, status)
                 raise gcmd.error(f"FOCI {self.driver.name}: FOCI_SETUP failed: {error_name}")
 
             self._apply_commissioned_gains(result)
@@ -747,12 +756,7 @@ class CommissioningWorkflow:
                     self.on_commission_failure(error_name)
                 self._clear_reply_caches()
                 phase_name = PHASE_NAMES.get(self.last_phase_id or 0, "unknown")
-                if self.details:
-                    detail_lines = [f"FOCI {self.driver.stepper_name} commissioning diagnostics:"]
-                    detail_lines.extend(
-                        f"  {format_commission_detail(detail)}" for detail in self.details
-                    )
-                    report_detail(log, self.driver.global_config.debug, "\n".join(detail_lines))
+                self._report_commission_diagnostics()
                 if self.last_phase_id == 4 and _encoder_direction_sweep_failed(self.details):
                     phrase = format_encoder_direction_failure(self.details)
                 else:
@@ -762,9 +766,24 @@ class CommissioningWorkflow:
                     gcmd,
                     f"FOCI_SETUP {self.driver.stepper_name}: FAILED, {phrase}.",
                 )
+                self._report_rerun_advice(gcmd, self.error_code)
                 raise gcmd.error(
                     f"FOCI {self.driver.name}: FOCI_SETUP failed at {phase_name}: {error_name}"
                 )
+
+    def _report_commission_diagnostics(self) -> None:
+        """Log the collected commissioning detail lines (debug only)."""
+        if not self.details:
+            return
+        detail_lines = [f"FOCI {self.driver.stepper_name} commissioning diagnostics:"]
+        detail_lines.extend(f"  {format_commission_detail(detail)}" for detail in self.details)
+        report_detail(log, self.driver.global_config.debug, "\n".join(detail_lines))
+
+    @staticmethod
+    def _report_rerun_advice(gcmd, code: int) -> None:
+        """Tell the operator to repeat the run when the failure code is a transient one."""
+        if code in TRANSIENT_FAILURE_CODES:
+            report_summary(gcmd, TRANSIENT_FAILURE_ADVICE)
 
     def _fold_commission_result(self, gcmd, enable_line, toolhead) -> dict:
         result = self.result
@@ -844,10 +863,19 @@ class CommissioningWorkflow:
 
     def _report_commission_success(self, gcmd, result: dict, status: int) -> None:
         self._report_gain_floor_timing(gcmd)
+        plant_gain_milli = result.get("plant_gain_milli", 0)
+        plant_gain = (
+            f"{plant_gain_milli / 1000:.1f} rad/s^2 per count"
+            if plant_gain_milli
+            else "unavailable"
+        )
         report_summary(
             gcmd,
             f"FOCI_SETUP {self.driver.stepper_name}: SUCCEEDED, resistance/inductance "
-            "identified, current gains applied.",
+            "identified, current gains applied; outer-loop starting gains installed: "
+            f"velocity_p={int(result['velocity_p'])} velocity_i={int(result['velocity_i'])} "
+            f"position_p={int(result['position_p'])} plant_gain={plant_gain}. "
+            "Tune them with foci-tune.",
         )
         status_str = "accepted" if status == 0 else "accepted with warnings"
         theta_src = "measured" if result.get("theta_source", 1) == 0 else "config"
