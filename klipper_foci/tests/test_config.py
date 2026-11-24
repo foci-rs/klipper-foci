@@ -693,3 +693,24 @@ def test_successful_entry_point_command_registers_alongside_core(monkeypatch):
     assert bound_method.__func__.__name__ == "do_fake_thing"
     for spec in GCODE_COMMANDS:
         assert spec.name in handlers_by_name
+
+
+def test_config_loads_identified_plant_gain_milli():
+    printer, _chips, sections = make_config_printer(
+        {"stepper_x": {"step_pin": "foci:STEP0", "dir_pin": "foci:DIR0", "oid": 10}}
+    )
+    sections["foci stepper_x"]["identified_plant_gain_milli"] = 16700
+
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+
+    assert driver.config.identified_plant_gain_milli == 16700
+
+
+def test_config_without_the_plant_gain_loads_none():
+    printer, _chips, sections = make_config_printer(
+        {"stepper_x": {"step_pin": "foci:STEP0", "dir_pin": "foci:DIR0", "oid": 10}}
+    )
+
+    driver = make_config_driver(printer, sections, "foci stepper_x")
+
+    assert driver.config.identified_plant_gain_milli is None

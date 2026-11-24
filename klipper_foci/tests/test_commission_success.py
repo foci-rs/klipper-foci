@@ -148,3 +148,59 @@ def test_commission_start_clears_stale_timing_cache():
     driver.commissioning.commission(MockGCmd({"PROFILE": "balanced"}))
 
     assert driver.commissioning.timing_by_method == {}
+
+
+def test_plant_gain_reply_before_done_is_folded_into_the_result_and_cleared_after_the_run():
+    driver = make_driver()
+    driver.printer._objects["configfile"] = MockConfigFile()
+    folded = []
+    original_fold = driver.commissioning._fold_commission_result
+
+    def recording_fold(*args):
+        result = original_fold(*args)
+        folded.append(dict(result))
+        return result
+
+    driver.commissioning._fold_commission_result = recording_fold
+
+    def drive_with_plant_gain(_args):
+        driver.commissioning.handle_commission_plant_gain({"oid": 3, "plant_gain_milli": 16700})
+        driver.commissioning.result = complete_commission_result()
+        driver.commissioning.done = True
+
+    def drive_without_plant_gain(_args):
+        driver.commissioning.result = complete_commission_result()
+        driver.commissioning.done = True
+
+    driver.protocol.commands.commission.send = drive_with_plant_gain
+    driver.commissioning.commission(MockGCmd({"PROFILE": "balanced"}))
+    driver.protocol.commands.commission.send = drive_without_plant_gain
+    driver.commissioning.commission(MockGCmd({"PROFILE": "balanced"}))
+
+    assert folded[0]["plant_gain_milli"] == 16700
+    assert "plant_gain_milli" not in folded[1]
+
+
+def test_commission_persists_the_plant_gain_when_reported():
+    driver = make_driver()
+    configfile = MockConfigFile()
+    driver.printer._objects["configfile"] = configfile
+    result = complete_commission_result()
+    result["plant_gain_milli"] = 16700
+
+    driver.commissioning.persist_commission_results(result, "balanced")
+
+    assert configfile.values[(driver.name, "identified_plant_gain_milli")] == "16700"
+
+
+def test_commission_does_not_persist_a_zero_or_missing_plant_gain():
+    driver = make_driver()
+    configfile = MockConfigFile()
+    driver.printer._objects["configfile"] = configfile
+    zero = complete_commission_result()
+    zero["plant_gain_milli"] = 0
+
+    driver.commissioning.persist_commission_results(zero, "balanced")
+    driver.commissioning.persist_commission_results(complete_commission_result(), "balanced")
+
+    assert (driver.name, "identified_plant_gain_milli") not in configfile.values

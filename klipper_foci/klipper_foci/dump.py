@@ -292,6 +292,7 @@ class RegisterDumpWorkflow:
                 f"r_count_milli={show(config.identified_r_count_milli)}"
                 f" r_count_slope_milli={show(config.identified_r_count_slope_milli)}",
             ),
+            self._kv("plant_gain", f"plant_gain_milli={show(config.identified_plant_gain_milli)}"),
             self._kv(
                 "electrical",
                 f"lambda_us={show(config.identified_lambda_us)} tau_e_us={tau_text}"

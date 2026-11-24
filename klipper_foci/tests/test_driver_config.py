@@ -80,6 +80,7 @@ CONFIG_FIELD_NAMES = {
     "identified_current_retry_budget_exhausted",
     "identified_current_failure_reason",
     "identified_r_count_slope_milli",
+    "identified_plant_gain_milli",
     "commissioning_profile",
     "commissioning_status",
 }

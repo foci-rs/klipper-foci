@@ -791,3 +791,19 @@ def test_dump_reports_position_filter_enable():
 
     enabled, _calls = _run_dump(driver, values={REGISTERS["CONFIG_BIQUAD_X_ENABLE"]: 1})
     assert "biquad_x_enable=1" in enabled
+
+
+def test_dump_shows_the_plant_gain():
+    driver = make_driver()
+    _seed_tuning_state(driver)
+    driver.config.identified_plant_gain_milli = 16700
+
+    output, _calls = _run_dump(driver, {"TUNING": "1"})
+
+    assert "plant_gain_milli=16700" in output
+
+    driver.config.identified_plant_gain_milli = None
+    output, _calls = _run_dump(driver, {"TUNING": "1"})
+
+    assert "plant_gain_milli=" in output
+    assert "plant_gain_milli=16700" not in output

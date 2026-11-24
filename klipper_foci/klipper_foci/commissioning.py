@@ -511,6 +511,7 @@ class CommissioningWorkflow:
         self.details: list[dict] = []
         self.timing_by_method: dict[int, dict] = {}
         self.gain_floor_timing: list[dict] = []
+        self.plant_gain_milli: int | None = None
 
     def clear_details(self) -> None:
         """Clear structured commissioning diagnostic details."""
@@ -537,6 +538,10 @@ class CommissioningWorkflow:
         """Handle foci_commission_done from firmware."""
         self.result = params
         self.done = True
+
+    def handle_commission_plant_gain(self, params: dict) -> None:
+        """Cache the plant gain sent just before foci_commission_done."""
+        self.plant_gain_milli = int(params["plant_gain_milli"])
 
     def handle_commission_detail(self, params: dict) -> None:
         """Collect structured commissioning diagnostic detail."""
@@ -670,9 +675,11 @@ class CommissioningWorkflow:
         finally:
             self.clear_timing_evidence()
             self.gain_floor_timing = []
+            self.plant_gain_milli = None
             self.driver.state.release()
 
     def _clear_reply_caches(self) -> None:
+        self.plant_gain_milli = None
         self.driver.diagnostics.clear_resistance_cache(self.driver.oid)
         self.driver.diagnostics.active.clear_inductance_cache(self.driver.oid)
         self.driver.diagnostics.active.clear_current_loop_cache(self.driver.oid)
@@ -697,6 +704,7 @@ class CommissioningWorkflow:
         self.clear_details()
         self.clear_timing_evidence()
         self.gain_floor_timing = []
+        self.plant_gain_milli = None
 
         # Clear any resistance-reply cache left over from a standalone
         # FOCI_RESISTANCE_TEST run before this commission's firmware
@@ -760,6 +768,8 @@ class CommissioningWorkflow:
 
     def _fold_commission_result(self, gcmd, enable_line, toolhead) -> dict:
         result = self.result
+        if self.plant_gain_milli is not None:
+            result["plant_gain_milli"] = self.plant_gain_milli
         # W1 firmware emits foci_resistance_run + two
         # foci_resistance_axis replies during FOCI_SETUP, just
         # before foci_commission_done. The diagnostics handlers
@@ -945,6 +955,9 @@ class CommissioningWorkflow:
             "identified_r_count_milli",
             f"{int(result['r_count_milli'])}",
         )
+        plant_gain_milli = result.get("plant_gain_milli")
+        if isinstance(plant_gain_milli, int) and plant_gain_milli > 0:
+            configfile.set(self.driver.name, "identified_plant_gain_milli", f"{plant_gain_milli}")
         configfile.set(self.driver.name, "identified_lambda_us", f"{int(result['lambda_us'])}")
         configfile.set(
             self.driver.name,

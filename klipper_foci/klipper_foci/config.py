@@ -101,6 +101,7 @@ class FociDriverConfig:
     accel_feedforward_decel_gain: int
     pid_velocity_limit: int | None
     identified_r_count_milli: int | None
+    identified_plant_gain_milli: int | None
     identified_lambda_us: int | None
     identified_theta_e_us: int | None
     identified_theta_source: int | None
@@ -244,6 +245,7 @@ class _OuterPidGains:
 @dataclass(frozen=True)
 class _IdentifiedValues:
     identified_r_count_milli: int | None
+    identified_plant_gain_milli: int | None
     identified_lambda_us: int | None
     identified_theta_e_us: int | None
     identified_theta_source: int | None
@@ -392,6 +394,7 @@ def _parse_outer_pid_gains(config) -> _OuterPidGains:
 
 def _parse_identified_values(config) -> _IdentifiedValues:
     identified_r_count_milli = config.getint("identified_r_count_milli", None, minval=0)
+    identified_plant_gain_milli = config.getint("identified_plant_gain_milli", None, minval=0)
     identified_lambda_us = config.getint("identified_lambda_us", None, minval=0)
     identified_theta_e_us = config.getint("identified_theta_e_us", None, minval=0)
     identified_theta_source = config.getint("identified_theta_source", None, minval=0, maxval=255)
@@ -427,6 +430,7 @@ def _parse_identified_values(config) -> _IdentifiedValues:
     _drain_legacy_keys(config, config.get_name())
     return _IdentifiedValues(
         identified_r_count_milli=identified_r_count_milli,
+        identified_plant_gain_milli=identified_plant_gain_milli,
         identified_lambda_us=identified_lambda_us,
         identified_theta_e_us=identified_theta_e_us,
         identified_theta_source=identified_theta_source,
