@@ -31,11 +31,11 @@ def operator_failure_phrase(code: int) -> str:
 
 
 TROUBLESHOOTING_DOC_LINKS: dict[int, str] = dict.fromkeys(
-    [*range(19, 32), 73, 122], "docs/troubleshooting.md"
+    [*range(19, 32), 73, 122], "https://foci.rs/troubleshooting/"
 )
 
-# Failure codes for which a repeat run has been observed to pass: thermal drift (24), resistance
-# timing rejection (32), inductance velocity timeout (48), gain-floor coverage (113) and axis not
+# Failure codes for which a repeat run has been observed to pass: thermal drift (24), inductance
+# velocity timeout (32), resistance timing rejection (48), gain-floor coverage (113) and axis not
 # at rest (125). Add a code only when a repeat is observed to pass.
 TRANSIENT_FAILURE_CODES: frozenset[int] = frozenset({24, 32, 48, 113, 125})
 

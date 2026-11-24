@@ -108,4 +108,4 @@ def test_non_transient_failure_gives_no_rerun_advice_on_both_paths(code):
 
 
 def test_troubleshooting_links_point_at_the_site_page():
-    assert set(TROUBLESHOOTING_DOC_LINKS.values()) == {"docs/troubleshooting.md"}
+    assert set(TROUBLESHOOTING_DOC_LINKS.values()) == {"https://foci.rs/troubleshooting/"}
