@@ -201,7 +201,7 @@ def test_resistance_bus_voltage_out_of_range_is_a_named_failure():
     assert "unknown" not in operator_failure_phrase(122)
     assert "supply voltage" in operator_failure_phrase(122)
     assert "18" in operator_failure_phrase(122) and "60" in operator_failure_phrase(122)
-    assert TROUBLESHOOTING_DOC_LINKS[122].endswith("resistance-identification.md")
+    assert TROUBLESHOOTING_DOC_LINKS[122].endswith("docs/troubleshooting.md")
 
 
 def test_discovery_stops_are_not_reported_as_safety_envelope_violations():

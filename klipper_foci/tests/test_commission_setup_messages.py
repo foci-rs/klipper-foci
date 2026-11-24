@@ -4,7 +4,7 @@ import logging
 
 import pytest
 
-from klipper_foci.commissioning import TRANSIENT_FAILURE_CODES
+from klipper_foci.commissioning import TRANSIENT_FAILURE_CODES, TROUBLESHOOTING_DOC_LINKS
 from tests.mocks import (
     CommandError,
     MockConfigFile,
@@ -105,3 +105,7 @@ def test_transient_failure_advises_rerun_on_both_paths(code):
 def test_non_transient_failure_gives_no_rerun_advice_on_both_paths(code):
     assert RERUN_ADVICE not in _fail_terminal(code)._responses
     assert RERUN_ADVICE not in _fail_mid_run(code)._responses
+
+
+def test_troubleshooting_links_point_at_the_site_page():
+    assert set(TROUBLESHOOTING_DOC_LINKS.values()) == {"docs/troubleshooting.md"}

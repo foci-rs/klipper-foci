@@ -264,7 +264,7 @@ class TestResistanceIdFailed(unittest.TestCase):
         message = str(ctx.exception)
         self.assertNotIn("UNKNOWN(19)", message)
         self.assertIn(COMMISSION_REASON_NAMES[19], message)
-        self.assertIn("docs/troubleshooting/resistance-identification.md", message)
+        self.assertIn("docs/troubleshooting.md", message)
         self.assertTrue(d.state.inhibited)
 
     def test_commission_specific_resistance_failure_names_and_links_doc(self):
@@ -286,7 +286,7 @@ class TestResistanceIdFailed(unittest.TestCase):
         self.assertNotIn("UNKNOWN(23)", message)
         self.assertIn("resistance measurement unsupported by current firmware", message)
         self.assertIn("detail: resistance insufficient linear points", message)
-        self.assertIn("docs/troubleshooting/resistance-identification.md", message)
+        self.assertIn("docs/troubleshooting.md", message)
         self.assertTrue(d.state.inhibited)
 
     def test_commission_resistance_nonpositive_slope_names_and_links_doc(self):
@@ -307,7 +307,7 @@ class TestResistanceIdFailed(unittest.TestCase):
         message = str(ctx.exception)
         self.assertNotIn("UNKNOWN(73)", message)
         self.assertIn(COMMISSION_REASON_NAMES[73], message)
-        self.assertIn("docs/troubleshooting/resistance-identification.md", message)
+        self.assertIn("docs/troubleshooting.md", message)
         self.assertTrue(d.state.inhibited)
 
 

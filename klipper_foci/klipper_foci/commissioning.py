@@ -31,7 +31,7 @@ def operator_failure_phrase(code: int) -> str:
 
 
 TROUBLESHOOTING_DOC_LINKS: dict[int, str] = dict.fromkeys(
-    [*range(19, 32), 73, 122], "docs/troubleshooting/resistance-identification.md"
+    [*range(19, 32), 73, 122], "docs/troubleshooting.md"
 )
 
 # Failure codes for which a repeat run has been observed to pass: thermal drift (24), resistance
