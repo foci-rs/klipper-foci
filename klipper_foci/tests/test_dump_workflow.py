@@ -805,5 +805,4 @@ def test_dump_shows_the_plant_gain():
     driver.config.identified_plant_gain_milli = None
     output, _calls = _run_dump(driver, {"TUNING": "1"})
 
-    assert "plant_gain_milli=" in output
-    assert "plant_gain_milli=16700" not in output
+    assert kv(output, "plant_gain") == "plant_gain_milli=(unset)"

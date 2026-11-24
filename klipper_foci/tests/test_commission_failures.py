@@ -13,6 +13,7 @@ from klipper_foci.homing import CALIBRATION_REASON_NAMES
 from tests.mocks import (
     SAMPLE_ACTIVE_GAINS,
     CommandError,
+    MockConfigFile,
     MockGCmd,
     MockReactor,
     complete_commission_result,
@@ -343,3 +344,40 @@ class TestNameMaps(unittest.TestCase):
                 COMMISSION_REASON_NAMES,
                 f"Hard fault code {code} missing from COMMISSION_REASON_NAMES",
             )
+
+
+def test_plant_gain_from_a_failed_run_is_not_visible_to_the_next_run():
+    d = make_driver()
+    configfile = MockConfigFile()
+    d.printer._objects["configfile"] = configfile
+    folded = []
+    original_fold = d.commissioning._fold_commission_result
+
+    def recording_fold(*args):
+        result = original_fold(*args)
+        folded.append(dict(result))
+        return result
+
+    d.commissioning._fold_commission_result = recording_fold
+    failed = complete_commission_result()
+    failed["status"] = 7
+
+    def drive_failure_after_plant_gain(_args):
+        d.commissioning.handle_commission_plant_gain({"oid": d.oid, "plant_gain_milli": 16700})
+        d.commissioning.result = failed
+        d.commissioning.done = True
+
+    def drive_success_without_plant_gain(_args):
+        d.commissioning.result = complete_commission_result()
+        d.commissioning.done = True
+
+    d.protocol.commands.commission.send = drive_failure_after_plant_gain
+    with pytest.raises(CommandError, match="encoder fault"):
+        d.commissioning.commission(MockGCmd({"PROFILE": "balanced"}))
+    assert (d.name, "identified_plant_gain_milli") not in configfile.values
+
+    d.protocol.commands.commission.send = drive_success_without_plant_gain
+    d.commissioning.commission(MockGCmd({"PROFILE": "balanced"}))
+
+    assert "plant_gain_milli" not in folded[-1]
+    assert (d.name, "identified_plant_gain_milli") not in configfile.values
