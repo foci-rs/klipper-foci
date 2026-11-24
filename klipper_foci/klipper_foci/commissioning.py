@@ -36,7 +36,7 @@ TROUBLESHOOTING_DOC_LINKS: dict[int, str] = dict.fromkeys(
 
 # Failure codes for which a repeat run has been observed to pass: thermal drift (24), inductance
 # velocity timeout (32), resistance timing rejection (48), gain-floor coverage (113) and axis not
-# at rest (125). Add a code only when a repeat is observed to pass.
+# at rest (125).
 TRANSIENT_FAILURE_CODES: frozenset[int] = frozenset({24, 32, 48, 113, 125})
 
 TRANSIENT_FAILURE_ADVICE = "Send M84, wait at least 45 seconds, then run FOCI_SETUP again."
