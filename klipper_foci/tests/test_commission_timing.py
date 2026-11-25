@@ -199,7 +199,7 @@ def test_success_logs_nothing_when_debug_is_disabled(caplog):
     assert timing_lines(gcmd) == []
 
 
-def test_coverage_failure_logs_captures_and_keeps_the_error_suffix(caplog):
+def test_coverage_failure_logs_the_capture_detail_and_raises_a_short_error(caplog):
     driver = make_driver()
     driver.global_config.debug = True
 
@@ -229,9 +229,11 @@ def test_coverage_failure_logs_captures_and_keeps_the_error_suffix(caplog):
     ):
         driver.commissioning.commission(gcmd)
 
+    assert str(raised.value) == "FOCI_SETUP failed: gain floor insufficient coverage (code 113)"
     assert (
+        "FOCI_SETUP failed at unknown: gain floor insufficient coverage "
         "(capture 2: dropped 9, first dropped slot 41, analog 2 spans 150 us, usb 7 spans 90 us)"
-    ) in str(raised.value)
+    ) in caplog.text
     assert timing_lines(gcmd) == []
     logged = logged_timing_lines(caplog)
     assert len([line for line in logged if "gain_floor_timing:" in line]) == 3

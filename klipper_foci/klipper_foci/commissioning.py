@@ -656,6 +656,7 @@ class CommissioningWorkflow:
             status = result.get("status", 255)
             if status > 1:
                 error_name = self.format_commission_failure(status)
+                raised_name = self.format_commission_failure(status, timing_evidence=False)
                 self._report_commission_diagnostics()
                 self._report_gain_floor_timing(gcmd)
                 if status == 18:
@@ -668,7 +669,7 @@ class CommissioningWorkflow:
                     f"{operator_failure_phrase(status)}.",
                 )
                 self._report_rerun_advice(gcmd, status)
-                raise gcmd.error(f"FOCI {self.driver.name}: FOCI_SETUP failed: {error_name}")
+                raise self._commission_failed(gcmd, status, raised_name, error_name, None)
 
             self._apply_commissioned_gains(result)
             enable_line.motor_enable(toolhead.get_last_move_time())
@@ -744,6 +745,7 @@ class CommissioningWorkflow:
                 raise gcmd.error(f"FOCI {self.driver.name}: FOCI_SETUP timed out")
             if self.error_code != 0:
                 error_name = self.format_commission_failure(self.error_code)
+                raised_name = self.format_commission_failure(self.error_code, timing_evidence=False)
                 if self.error_code == 18:
                     self.handle_chip_reset_detected()
                 else:
@@ -761,9 +763,22 @@ class CommissioningWorkflow:
                     f"FOCI_SETUP {self.driver.stepper_name}: FAILED, {phrase}.",
                 )
                 self._report_rerun_advice(gcmd, self.error_code)
-                raise gcmd.error(
-                    f"FOCI {self.driver.name}: FOCI_SETUP failed at {phase_name}: {error_name}"
+                raise self._commission_failed(
+                    gcmd, self.error_code, raised_name, error_name, phase_name
                 )
+
+    def _commission_failed(
+        self, gcmd, code: int, name: str, detailed_name: str, phase_name: str | None
+    ):
+        """Build the error a failed commission raises.
+
+        The summary line above it already names the stepper and the failure in plain words, so
+        the raised error carries only the error name and its code. The phase and the evidence
+        detail go to klippy.log.
+        """
+        where = "" if phase_name is None else f" at {phase_name}"
+        log.info("FOCI %s: FOCI_SETUP failed%s: %s", self.driver.name, where, detailed_name)
+        return gcmd.error(f"FOCI_SETUP failed: {name} (code {code})")
 
     def _report_commission_diagnostics(self) -> None:
         """Log the collected commissioning detail lines (debug only)."""
@@ -896,8 +911,12 @@ class CommissioningWorkflow:
                 format_timing_evidence(TIMING_METHOD_NAMES[method], evidence),
             )
 
-    def format_commission_failure(self, status: int) -> str:
-        """Format a commission terminal status with cached subordinate evidence."""
+    def format_commission_failure(self, status: int, timing_evidence: bool = True) -> str:
+        """Format a commission terminal status with cached subordinate evidence.
+
+        `timing_evidence` adds the failing gain-floor capture's timing numbers, which belong in
+        klippy.log and not in the error the operator reads.
+        """
         error_name = format_commission_error_name(status)
         if status == 9:
             detail = format_current_loop_failure_summary(
@@ -907,7 +926,7 @@ class CommissioningWorkflow:
             if detail is not None:
                 return f"{error_name} ({detail})"
         failing = [entry for entry in self.gain_floor_timing if entry["result"] == 113]
-        if status == 113 and failing:
+        if timing_evidence and status == 113 and failing:
             entry = failing[-1]
             return (
                 f"{error_name} (capture {entry['capture']}: dropped "

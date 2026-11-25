@@ -62,7 +62,7 @@ def test_commission_mid_phase_error_clears_reply_caches():
         d.commissioning.last_phase_id = 5
 
     d.protocol.commands.commission.send = drive_failure
-    with pytest.raises(CommandError, match="FOCI_SETUP failed at"):
+    with pytest.raises(CommandError, match=r"^FOCI_SETUP failed: .* \(code 19\)$"):
         d.commissioning.commission(MockGCmd({"PROFILE": "balanced"}))
 
     assert_commission_cleaned_up(d)
