@@ -43,18 +43,12 @@ TRANSIENT_FAILURE_ADVICE = "Send M84, wait at least 45 seconds, then run FOCI_SE
 
 RESISTANCE_MEASUREMENT_UNSUPPORTED_CODES: frozenset[int] = frozenset({23, 28, 31})
 
-INNER_WARNING_GAIN_FLOOR_SKIPPED = 1 << 7
-
 INNER_WARNING_FLAG_NAMES: list[tuple[int, str]] = [
     (1 << 0, "coil R mismatch"),
     (1 << 1, "coil control-model tau mismatch"),
     (1 << 3, "theta/tau ratio"),
     (1 << 5, "current gains fell back to defaults"),
     (1 << 6, "host-default confidence (no fresh measurement)"),
-    (
-        INNER_WARNING_GAIN_FLOOR_SKIPPED,
-        "gain floor skipped, outer gains are the built-in defaults (older firmware only)",
-    ),
 ]
 
 PROFILE_MAP: dict[str, int] = {
@@ -889,12 +883,6 @@ class CommissioningWorkflow:
             f"{int(result['theta_e_us'])} theta_src={theta_src}",
         )
         flags = result.get("inner_warning_flags", 0)
-        if flags & INNER_WARNING_GAIN_FLOOR_SKIPPED:
-            report_summary(
-                gcmd,
-                f"FOCI {self.driver.name} warning: gain floor skipped, outer gains are "
-                "the built-in defaults, not measured from this motor.",
-            )
         if flags:
             report_detail(
                 log,
