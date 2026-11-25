@@ -141,6 +141,7 @@ COMMISSION_REASON_NAMES: dict[int, str] = {
     123: "discovery velocity output reached the hard current limit",
     124: "discovery current guard saw an actionable TMC status",
     125: "gain floor axis not at rest",
+    126: "gain floor state missing (internal error)",
 }
 
 FAILURE_PHRASES: dict[int, str] = {
@@ -167,6 +168,7 @@ FAILURE_PHRASES: dict[int, str] = {
     123: "the velocity loop reached the hard current limit before any rung was in band; raise the run current or lower the tuning velocity",
     124: "the TMC4671 status word reported a PWM rail, circular limit or ADC clip while discovery was running; the motor was disabled and needs re-enabling before a retry",
     125: "the axis kept moving between the gain-floor measurement pulses; leave it free to settle and try again",
+    126: "an internal firmware state error occurred in the gain-floor phase; this is not a wiring fault, please report it",
 }
 
 HARD_FAULT_CODES: frozenset[int] = frozenset({3, 9, 14, 17, 42, 123, 124})
