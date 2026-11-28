@@ -254,9 +254,35 @@ class TestVelocityFeedforwardCommand(unittest.TestCase):
             )
         )
 
+        d.printer.lookup_object("toolhead").flush_lookahead(0.0)
         self.assertEqual(d.protocol.commands.set_velocity_feedforward.last_args, [d.oid, 1, 8000])
         self.assertTrue(d.settings.velocity_feedforward)
         self.assertEqual(d.settings.velocity_feedforward_gain, 8.0)
+
+    def test_gain_change_waits_for_the_motion_before_it_and_is_timed_to_it(self):
+        d = make_driver()
+        toolhead = d.printer.lookup_object("toolhead")
+        command = d.protocol.commands.set_velocity_feedforward
+
+        d.controls.set_velocity_feedforward(MockGCmd({"ENABLE": 1, "GAIN": 1.35}))
+
+        self.assertEqual(command.call_count, 0)
+        toolhead.flush_lookahead(12.5)
+        self.assertEqual(command.last_args, [d.oid, 1, 1350])
+        self.assertEqual(command.last_timing, (12500, 12500))
+
+    def test_gain_changes_are_sent_in_the_order_they_were_requested(self):
+        d = make_driver()
+        toolhead = d.printer.lookup_object("toolhead")
+        command = d.protocol.commands.set_velocity_feedforward
+        sent = []
+        command.send = lambda args, minclock=0, reqclock=0: sent.append((args[2], reqclock))
+
+        d.controls.set_velocity_feedforward(MockGCmd({"GAIN": 1.35}))
+        d.controls.set_velocity_feedforward(MockGCmd({"GAIN": 1.0}))
+        toolhead.flush_lookahead(3.0)
+
+        self.assertEqual(sent, [(1350, 3000), (1000, 3000)])
 
     def test_disable_preserves_configured_gain(self):
         d = make_driver()
@@ -270,6 +296,7 @@ class TestVelocityFeedforwardCommand(unittest.TestCase):
             )
         )
 
+        d.printer.lookup_object("toolhead").flush_lookahead(0.0)
         self.assertEqual(d.protocol.commands.set_velocity_feedforward.last_args, [d.oid, 0, 4000])
         self.assertFalse(d.settings.velocity_feedforward)
         self.assertEqual(d.settings.velocity_feedforward_gain, 4.0)

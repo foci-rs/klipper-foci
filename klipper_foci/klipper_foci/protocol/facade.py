@@ -94,8 +94,15 @@ class FociProtocol:
             [self.driver.oid, position_p, position_i, velocity_p, velocity_i]
         )
 
-    def set_velocity_feedforward(self, enable: bool, gain_permille: int) -> None:
-        self.commands.set_velocity_feedforward.send([self.driver.oid, int(enable), gain_permille])
+    def set_velocity_feedforward(
+        self, enable: bool, gain_permille: int, *, clock: int | None = None
+    ) -> None:
+        """Send the velocity feedforward setting, at MCU `clock` when one is given."""
+        args = [self.driver.oid, int(enable), gain_permille]
+        if clock is None:
+            self.commands.set_velocity_feedforward.send(args)
+        else:
+            self.commands.set_velocity_feedforward.send(args, minclock=clock, reqclock=clock)
 
     def set_velocity_limit(self, velocity_limit: int) -> None:
         self.commands.set_velocity_limit.send([self.driver.oid, velocity_limit])

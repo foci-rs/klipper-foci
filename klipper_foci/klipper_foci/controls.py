@@ -201,7 +201,19 @@ class ControlsWorkflow:
             maxval=8.0,
         )
 
-        self.driver.protocol.set_velocity_feedforward(bool(enable), gain_to_permille(gain))
+        permille = gain_to_permille(gain)
+        mcu = self.driver.mcu
+
+        def send_in_motion_order(print_time: float) -> None:
+            self.driver.protocol.set_velocity_feedforward(
+                bool(enable), permille, clock=int(mcu.print_time_to_clock(print_time))
+            )
+
+        # Sent at the print time of the move queued before it, so a gain change inside a
+        # script takes effect where the script put it and not when G-code was read.
+        self.driver.printer.lookup_object("toolhead").register_lookahead_callback(
+            send_in_motion_order
+        )
         self.driver.settings.velocity_feedforward = enable != 0
         self.driver.settings.velocity_feedforward_gain = gain
 

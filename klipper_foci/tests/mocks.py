@@ -121,6 +121,7 @@ class MockToolhead:
         self._axis_minimum = [0.0, 0.0, 0.0, 0.0]
         self._axis_maximum = [200.0, 200.0, 0.0, 0.0]
         self.last_move_time = 0.0
+        self.lookahead_callbacks = []
         self.max_velocity = 300.0
         self.max_accel = 8000.0
 
@@ -129,6 +130,16 @@ class MockToolhead:
 
     def get_last_move_time(self):
         return self.last_move_time
+
+    def register_lookahead_callback(self, callback):
+        """Queue `callback` until `flush_lookahead`, like a toolhead with moves in flight."""
+        self.lookahead_callbacks.append(callback)
+
+    def flush_lookahead(self, print_time):
+        """Run the queued callbacks as Klipper does once the preceding moves are planned."""
+        callbacks, self.lookahead_callbacks = self.lookahead_callbacks, []
+        for callback in callbacks:
+            callback(print_time)
 
     def set_bounds(self, *, x_min=0.0, x_max=200.0, y_min=0.0, y_max=200.0):
         self._axis_minimum[0] = float(x_min)
@@ -423,11 +434,13 @@ class MockCommand:
     def __init__(self, response=None):
         self.last_args = None
         self.call_count = 0
+        self.last_timing = None
         self.response = response
 
-    def send(self, args=None):
+    def send(self, args=None, minclock=0, reqclock=0):
         self.call_count += 1
         self.last_args = args
+        self.last_timing = (minclock, reqclock)
         return self.response
 
 
@@ -457,6 +470,9 @@ class MockMCU:
         self.command_formats = []
         self.query_commands = []
         self._serial = MockSerial()
+
+    def print_time_to_clock(self, print_time):
+        return int(print_time * 1000)
 
     def create_oid(self):
         oid = self._next_oid
