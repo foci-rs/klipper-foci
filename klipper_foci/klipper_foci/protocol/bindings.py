@@ -53,6 +53,7 @@ def register_dump_responses(serial, driver, oid: int) -> None:
 
 
 _LAST_BOOT_FAULT_KIND_NAMES = {1: "rust_panic", 2: "hard_fault"}
+_TMC_FAULT_CLEARED_AT_BOOT = 3
 
 
 def register_last_boot_diagnostic_response(serial, driver, oid: int) -> None:
@@ -61,7 +62,14 @@ def register_last_boot_diagnostic_response(serial, driver, oid: int) -> None:
     def handle_last_boot_diagnostic(params: dict) -> None:
         fault_kind = params.get("fault_kind", 0)
 
-        if fault_kind != 0:
+        if fault_kind == _TMC_FAULT_CLEARED_AT_BOOT:
+            logging.error(
+                "FOCI board cleared a latched TMC4671 fault at boot: "
+                "channel=%s STATUS_FLAGS=0x%08x",
+                params.get("line"),
+                params.get("pc", 0),
+            )
+        elif fault_kind != 0:
             fault_name = _LAST_BOOT_FAULT_KIND_NAMES.get(fault_kind, f"unknown({fault_kind})")
             logging.error(
                 "FOCI board recovered last-boot fault: kind=%s line=%s pc=0x%08x file_hash=0x%08x",

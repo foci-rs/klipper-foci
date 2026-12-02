@@ -294,6 +294,22 @@ def test_last_boot_diagnostic_preserves_fault_labels_and_context(caplog, fault_k
     assert "stepper_x" not in caplog.text
 
 
+def test_last_boot_diagnostic_names_a_tmc_fault_cleared_at_boot(caplog):
+    driver = make_driver()
+    mcu = MockMCU()
+    driver.protocol = FociProtocol(driver)
+    driver.protocol.bind_mcu(mcu, driver.oid)
+
+    response_callback(mcu, "foci_last_boot_diagnostic")(
+        {"oid": driver.oid, "fault_kind": 3, "line": 1, "pc": 0x04000000, "file_hash": 0}
+    )
+
+    assert "cleared a latched TMC4671 fault at boot" in caplog.text
+    assert "channel=1" in caplog.text
+    assert "STATUS_FLAGS=0x04000000" in caplog.text
+    assert "rust_panic" not in caplog.text and "unknown" not in caplog.text
+
+
 def test_last_boot_diagnostic_is_board_scoped_for_reversed_oid_order(caplog):
     serial = MockSerial()
     driver_0 = make_driver(stepper_name="stepper_x", bind_protocol=False)
