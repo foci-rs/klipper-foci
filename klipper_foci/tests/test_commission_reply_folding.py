@@ -99,6 +99,42 @@ class CommissionResistanceReplyFoldingTests(unittest.TestCase):
         )
         self.assertNotIn((driver.name, "identified_r_power_stage_tripped"), configfile.values)
 
+    def test_per_coil_resistance_slopes_are_folded_by_electrical_axis(self):
+        driver = make_driver()
+        for axis, slope in ((1, 1046), (0, 1038)):
+            driver.diagnostics.handle_resistance_axis(
+                {
+                    "oid": driver.oid,
+                    "electrical_axis": axis,
+                    "phi_e_ext": 0,
+                    "r_count_slope_milli": slope,
+                    "warning_flags": 0,
+                }
+            )
+        driver.diagnostics.handle_resistance_run(
+            {
+                "oid": driver.oid,
+                "status": 0,
+                "selected_r_count_slope_milli": 1042,
+                "gain_path_count_slope_milli": 66752,
+                "warning_flags": 0,
+                "status_flags_or": 0,
+                "peak_abs_current_count": 0,
+                "max_abs_steady_mean_current_count": 0,
+                "current_ceiling_count": 0,
+                "power_stage_tripped": 0,
+                "pwm_maxcnt_readback": 0,
+                "bbm_readback": 0,
+                "dsadc_mdec_readback": 0,
+                "pwm_sv_chop_readback": 0,
+            }
+        )
+
+        folded = driver.diagnostics.pop_resistance_cache(driver.oid)
+
+        self.assertEqual(folded["resistance_axis0_count_slope_milli"], 1038)
+        self.assertEqual(folded["resistance_axis1_count_slope_milli"], 1046)
+
     def test_commission_with_partial_resistance_cache_persists_nothing(self):
         """A commission that completes with a partial resistance cache.
 

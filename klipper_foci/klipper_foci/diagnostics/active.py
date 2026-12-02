@@ -487,6 +487,8 @@ class ActiveDiagnostics:
 
         folded: dict = {
             "resistance_selected_count_slope_milli": run["selected_r_count_slope_milli"],
+            "resistance_axis0_count_slope_milli": axis0["r_count_slope_milli"],
+            "resistance_axis1_count_slope_milli": axis1["r_count_slope_milli"],
         }
 
         return folded
