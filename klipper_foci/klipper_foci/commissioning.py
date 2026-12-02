@@ -384,9 +384,31 @@ def format_encoder_direction_failure(details: list[dict]) -> str:
     return generic
 
 
-def format_inner_warning_flags(flags: int) -> str:
-    """Decode an inner_warning_flags bitfield into warning names."""
-    names = [name for bit, name in INNER_WARNING_FLAG_NAMES if flags & bit]
+def coil_resistance_difference_permille(slope_a: int, slope_b: int) -> int:
+    """Difference of two per-coil resistance slopes against their mean, in permille.
+
+    Matches the firmware's `permille_diff`, so the figure is the one the mismatch warning tested.
+    """
+    mean = (slope_a + slope_b) // 2
+    if mean == 0:
+        return 0
+    return abs(slope_a - slope_b) * 1000 // mean
+
+
+def format_inner_warning_flags(
+    flags: int,
+    r_diff_permille: int | None = None,
+    theta_tau_ratio: float | None = None,
+) -> str:
+    """Decode an inner_warning_flags bitfield into warning names.
+
+    A figure is appended to the warnings it explains when it is known.
+    """
+    details = {
+        1 << 0: f" {r_diff_permille / 10:.1f}%" if r_diff_permille is not None else "",
+        1 << 3: f" {theta_tau_ratio:.2f}" if theta_tau_ratio is not None else "",
+    }
+    names = [name + details.get(bit, "") for bit, name in INNER_WARNING_FLAG_NAMES if flags & bit]
     return ", ".join(names) if names else "none"
 
 
@@ -898,11 +920,21 @@ class CommissioningWorkflow:
             f"{int(result['theta_e_us'])} theta_src={theta_src}",
         )
         flags = result.get("inner_warning_flags", 0)
-        if flags:
+        r_diff_permille = self._coil_resistance_difference_permille(result)
+        if r_diff_permille is not None:
             report_detail(
                 log,
                 self.driver.global_config.debug,
-                f"FOCI {self.driver.name} inner confidence: {format_inner_warning_flags(flags)}",
+                f"FOCI {self.driver.name} coil R difference: {r_diff_permille / 10:.1f}%",
+            )
+        if flags:
+            warnings = format_inner_warning_flags(
+                flags, r_diff_permille, self._theta_tau_ratio(result)
+            )
+            report_detail(
+                log,
+                self.driver.global_config.debug,
+                f"FOCI {self.driver.name} inner confidence: {warnings}",
             )
         for method, evidence in result["commission_timing"].items():
             report_detail(
@@ -962,6 +994,23 @@ class CommissioningWorkflow:
         if self.driver.settings.pid_velocity_limit is None:
             return FIRMWARE_DEFAULT_VELOCITY_LIMIT
         return self.driver.settings.pid_velocity_limit
+
+    @staticmethod
+    def _coil_resistance_difference_permille(result: dict) -> int | None:
+        """Per-coil resistance difference, when both coil slopes reached the host."""
+        slope0 = result.get("resistance_axis0_count_slope_milli")
+        slope1 = result.get("resistance_axis1_count_slope_milli")
+        if slope0 is None or slope1 is None:
+            return None
+        return coil_resistance_difference_permille(int(slope0), int(slope1))
+
+    def _theta_tau_ratio(self, result: dict) -> float | None:
+        """Loop delay against the electrical time constant, when both are known."""
+        tau_e_us = self._derive_tau_e_us(result)
+        theta_e_us = result.get("theta_e_us")
+        if not tau_e_us or theta_e_us is None:
+            return None
+        return int(theta_e_us) / tau_e_us
 
     @staticmethod
     def _derive_tau_e_us(result: dict) -> int | None:
