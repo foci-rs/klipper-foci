@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 CalibrationResponse = Mapping[str, int]
@@ -26,7 +26,7 @@ class CalibrationCompletion(Protocol):
 class FociRuntimeState:
     """Mutable runtime state shared by FOCI workflows for one stepper."""
 
-    is_calibrated: bool = False
+    _is_calibrated: bool = field(default=False, repr=False)
     inhibited: bool = False
     last_commission_failure: str | None = None
     active_gains: dict[str, int | None] | None = None
@@ -35,6 +35,24 @@ class FociRuntimeState:
     operation_lock: bool = False
     active_label: str | None = None
     calibration_completion: CalibrationCompletion | None = None
+    _calibration_listener: Callable[[bool], None] | None = field(
+        default=None, repr=False, compare=False
+    )
+
+    @property
+    def is_calibrated(self) -> bool:
+        """Whether the firmware reports this motor calibrated and armed."""
+        return self._is_calibrated
+
+    @is_calibrated.setter
+    def is_calibrated(self, value: bool) -> None:
+        self._is_calibrated = value
+        if self._calibration_listener is not None:
+            self._calibration_listener(value)
+
+    def set_calibration_listener(self, listener: Callable[[bool], None] | None) -> None:
+        """Call `listener` with the new value on every `is_calibrated` assignment."""
+        self._calibration_listener = listener
 
     def try_acquire(self, label: str) -> bool:
         """Try to acquire the per-driver operation lock under `label`."""
