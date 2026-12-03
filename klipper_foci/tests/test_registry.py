@@ -10,6 +10,7 @@ from klipper_foci.registry import (
     GcodeCommandSpec,
     discover_optional_specs,
 )
+from tests.mocks import MockPrinter
 
 
 class FakeConfigfileGetters:
@@ -17,6 +18,10 @@ class FakeConfigfileGetters:
 
     def __init__(self, values=None):
         self._values = values or {}
+        self._printer = MockPrinter()
+
+    def get_printer(self):
+        return self._printer
 
     def get(self, key, default=None):
         return self._values.get(key, default)

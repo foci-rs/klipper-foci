@@ -58,6 +58,7 @@ class FociDriver:
         self.mcu_bound_hooks: list[Callable[[FociDriver], None]] = []
         self.protocol = FociProtocol(self)
         self.state = FociRuntimeState()
+        self.global_config.move_guard.register(self)
         self.dump = RegisterDumpWorkflow(self)
         self.controls = ControlsWorkflow(self)
         self.homing = HomingWorkflow(self)

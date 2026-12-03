@@ -21,6 +21,7 @@ from tests.mocks import (
     CommandError,
     MockConfig,
     MockMCU,
+    MockMoveToolhead,
     complete_commission_result,
     make_config_driver,
     make_config_printer,
@@ -1588,3 +1589,31 @@ def test_parse_driver_config_reports_current_fault_before_stall_fault():
 
     assert "homing_current" in str(excinfo.value)
     assert "stall_distance" not in str(excinfo.value)
+
+
+def test_drivers_register_with_the_shared_move_guard():
+    printer, _chips, sections = make_config_printer(
+        {
+            "stepper_x": {"step_pin": "foci:STEP0"},
+            "stepper_y": {"step_pin": "foci:STEP1", "dir_pin": "foci:DIR1"},
+        }
+    )
+    kinematics = printer.lookup_object("toolhead").get_kinematics()
+    toolhead = MockMoveToolhead(kinematics)
+    printer._objects["toolhead"] = toolhead
+    driver_x = make_config_driver(printer, sections, "foci stepper_x")
+    driver_y = make_config_driver(printer, sections, "foci stepper_y")
+    calls = []
+    driver_x.homing.ensure_calibrated = lambda: calls.append("stepper_x")
+    driver_y.homing.ensure_calibrated = lambda: calls.append("stepper_y")
+    foci = printer.lookup_object("foci")
+
+    for handler in printer._event_handlers["klippy:connect"]:
+        if getattr(handler, "__self__", None) is foci:
+            handler()
+    toolhead.move([110.0, 100.0, 10.0, 0.0], 50.0)
+
+    assert driver_x.global_config is foci
+    assert driver_y.global_config is foci
+    assert calls == ["stepper_x"]
+    assert len(toolhead.moves) == 1

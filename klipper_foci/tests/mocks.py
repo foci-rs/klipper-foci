@@ -181,6 +181,11 @@ class FakeMove:
             self.is_kinematic_move = False
 
 
+# MoveGuard's default move factory resolves `Move` from the toolhead's module, as klippy's
+# toolhead module defines it.
+Move = FakeMove
+
+
 class MockMoveToolhead(MockToolhead):
     """Toolhead with the `move` surface the move guard wraps."""
 

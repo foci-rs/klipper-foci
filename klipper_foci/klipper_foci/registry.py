@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib.metadata import entry_points
 
+from .move_guard import MoveGuard
+
 ENTRY_POINT_GROUP = "klipper_foci.commands"
 
 
@@ -13,6 +15,12 @@ class FociGlobalConfig:
 
     def __init__(self, config) -> None:
         self.debug: bool = config.getboolean("debug", default=False)
+        self.printer = config.get_printer()
+        self.move_guard = MoveGuard(self.printer)
+        self.printer.register_event_handler("klippy:connect", self._handle_connect)
+
+    def _handle_connect(self) -> None:
+        self.move_guard.install(self.printer.lookup_object("toolhead"))
 
 
 @dataclass(frozen=True)
