@@ -7,6 +7,7 @@ state fields directly and call methods under test.
 
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 from klipper_foci.commissioning import CommissioningWorkflow
@@ -166,6 +167,39 @@ class MockToolhead:
         pass
 
 
+class FakeMove:
+    """The validation-relevant fields of Klipper's toolhead `Move`."""
+
+    def __init__(self, toolhead, start_pos, end_pos, speed):
+        self.start_pos = tuple(start_pos)
+        self.end_pos = tuple(end_pos)
+        self.axes_d = [end - start for start, end in zip(start_pos, end_pos, strict=True)]
+        self.move_d = math.sqrt(sum(d * d for d in self.axes_d[:3]))
+        self.is_kinematic_move = True
+        if self.move_d < 0.000000001:
+            self.move_d = max((abs(d) for d in self.axes_d[3:]), default=0.0)
+            self.is_kinematic_move = False
+
+
+class MockMoveToolhead(MockToolhead):
+    """Toolhead with the `move` surface the move guard wraps."""
+
+    def __init__(self, kinematics=None):
+        super().__init__(kinematics)
+        self.kin = self._kinematics
+        self.commanded_pos = [100.0, 100.0, 10.0, 0.0]
+        self.extra_axes = []
+        self.moves = []
+        self.wait_moves_calls = 0
+
+    def move(self, newpos, speed):
+        self.moves.append((list(newpos), speed))
+        self.commanded_pos[:] = newpos
+
+    def wait_moves(self):
+        self.wait_moves_calls += 1
+
+
 class MockNoneKinematics:
     """NoneKinematics, no get_rails, no axes."""
 
@@ -185,6 +219,13 @@ class MockCartesianKinematics:
         for names in stepper_names:
             self.rails.append(MockRail(names))
         self._cleared_axes = None
+        self.homed = {0, 1, 2}
+
+    def check_move(self, move):
+        """Reject a move on an unhomed axis, as Klipper's kinematics do."""
+        for index in range(3):
+            if move.axes_d[index] and index not in self.homed:
+                raise CommandError("Must home axis first")
 
     def get_steppers(self):
         return [s for rail in self.rails for s in rail.get_steppers()]
@@ -226,8 +267,10 @@ class MockStepper:
         dir_inverted=False,
         step_dist=0.01,
         step_history=None,
+        active_axes=None,
     ):
         self._name = name
+        self._active_axes = active_axes
         self._oid = oid
         self._mcu_position = mcu_position
         self._dir_inverted = dir_inverted
@@ -238,6 +281,13 @@ class MockStepper:
 
     def get_name(self):
         return self._name
+
+    def is_active_axis(self, axis):
+        """Mirror Klipper's itersolve active flags: by default a stepper drives its own axis."""
+        active = self._active_axes
+        if active is None:
+            active = {"stepper_x": "x", "stepper_y": "y"}.get(self._name, "z")
+        return int(axis in active)
 
     def note_homing_end(self):
         self.note_homing_end_calls += 1
