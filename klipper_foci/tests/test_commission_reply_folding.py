@@ -592,6 +592,9 @@ class CommissionInductanceReplyFoldingTests(unittest.TestCase):
         "sample_count": 104,
         "encoder_delta_counts": 0,
         "status_flags_or": 0,
+        "ramp_entry_velocity": 0,
+        "ramp_wait_us": 1150,
+        "ramp_polls": 6,
     }
     FRAME: ClassVar[dict[str, int]] = {
         "id_mean_milli_count": 20_000,

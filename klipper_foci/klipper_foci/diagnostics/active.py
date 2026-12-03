@@ -392,7 +392,9 @@ class ActiveDiagnostics:
             f"{int(params['openloop_phi_delta_counts'])} sample_count="
             f"{int(params['sample_count'])} encoder_delta_counts="
             f"{int(params['encoder_delta_counts'])} status_flags_or=0x"
-            f"{params['status_flags_or']:08x}",
+            f"{params['status_flags_or']:08x} ramp_entry_velocity="
+            f"{int(params['ramp_entry_velocity'])} ramp_wait_us={int(params['ramp_wait_us'])} "
+            f"ramp_polls={int(params['ramp_polls'])}",
         )
 
     def handle_inductance_frame(self, params: dict) -> None:

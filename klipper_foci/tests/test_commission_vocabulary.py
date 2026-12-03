@@ -695,6 +695,19 @@ def test_discovery_stops_are_not_reported_as_safety_envelope_violations():
         ),
         pytest.param(
             5,
+            42,
+            11,
+            2_050,
+            0xFFFF_FFFB,
+            845,
+            (
+                "Electrical ID: inductance open-loop ramp (wait_us=2050, polls=11, "
+                "entry_velocity=-5, last_velocity=845)"
+            ),
+            id="code42",
+        ),
+        pytest.param(
+            5,
             99,
             0,
             1,

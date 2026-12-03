@@ -165,6 +165,9 @@ class TestCurrentStepDiagnosticCommand(unittest.TestCase):
                     "sample_count": 104,
                     "encoder_delta_counts": 0,
                     "status_flags_or": 0,
+                    "ramp_entry_velocity": -3,
+                    "ramp_wait_us": 1150,
+                    "ramp_polls": 6,
                 }
             )
             d.diagnostics.active.handle_inductance_frame(
@@ -198,6 +201,7 @@ class TestCurrentStepDiagnosticCommand(unittest.TestCase):
         responses = [record.message for record in log_ctx.records]
         self.assertIn("inductance run:", responses[0])
         self.assertIn("realized_frequency_millihz=1000000", responses[0])
+        self.assertIn("ramp_entry_velocity=-3 ramp_wait_us=1150 ramp_polls=6", responses[0])
         self.assertIn("inductance frame:", responses[1])
         self.assertIn("iq_mean_milli_count=-84000", responses[1])
         self.assertIn("drift_permille=40", responses[1])

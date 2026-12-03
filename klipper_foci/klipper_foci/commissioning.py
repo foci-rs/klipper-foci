@@ -75,6 +75,7 @@ ELECTRICAL_ID_DETAIL_NAMES: dict[int, str] = {
     32: "inductance frequency out of range",
     33: "inductance AC capture rejected",
     41: "inductance status rejected",
+    42: "inductance open-loop ramp",
     47: "invalid_schedule",
     48: "resistance_timing",
     49: "resistance_timeout",
@@ -174,6 +175,12 @@ def _format_phase_scoped_detail(detail: dict, phase_name: str) -> str | None:
     value0 = detail["value0"]
     value1 = detail["value1"]
     value2 = detail["value2"]
+    if detail["phase"] == 5 and code == 42:
+        return (
+            f"{phase_name}: {ELECTRICAL_ID_DETAIL_NAMES[42]} (wait_us={int(value0)}, "
+            f"polls={int(detail['status'])}, entry_velocity={int(_signed_u32(value1))}, "
+            f"last_velocity={int(_signed_u32(value2))})"
+        )
     if detail["phase"] == 2 and code in (1, 2):
         coil = "A" if code == 1 else "B"
         expected = value0 if value0 < 0x8000 else value0 - 0x10000
