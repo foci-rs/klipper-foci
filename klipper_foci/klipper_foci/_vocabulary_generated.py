@@ -172,3 +172,72 @@ FAILURE_PHRASES: dict[int, str] = {
 }
 
 HARD_FAULT_CODES: frozenset[int] = frozenset({3, 9, 14, 17, 42, 123, 124})
+
+DETAIL_NAMES: dict[tuple[int, int], str] = {
+    (2, 1): "coil A sample",
+    (2, 2): "coil B sample",
+    (4, 1): "ABN read unstable",
+    (4, 2): "direction sweep",
+    (4, 40): "encoder direction",
+    (4, 41): "encoder direction bounds",
+    (5, 1): "excitation",
+    (5, 2): "coil A resistance",
+    (5, 3): "coil B resistance",
+    (5, 20): "no usable per-coil samples",
+    (5, 21): "only one coil produced non-zero control-model tau",
+    (5, 22): "model scale rounded to zero",
+    (5, 23): "resistance below short threshold",
+    (5, 24): "resistance above open threshold",
+    (5, 25): "coil resistance mismatch",
+    (5, 26): "coil control-model tau mismatch",
+    (5, 28): "legacy inductance fit rejected",
+    (5, 29): "transport delay too large",
+    (5, 30): "legacy inductance fit point",
+    (5, 31): "legacy inductance fit correction",
+    (5, 32): "inductance frequency out of range",
+    (5, 33): "inductance AC capture rejected",
+    (5, 34): "resistance capture timing",
+    (5, 35): "resistance capture timing (cont.)",
+    (5, 36): "inductance capture timing",
+    (5, 37): "inductance capture timing (cont.)",
+    (5, 38): "delay capture timing",
+    (5, 39): "delay capture timing (cont.)",
+    (5, 40): "resistance current",
+    (5, 41): "inductance status rejected",
+    (5, 42): "inductance open-loop ramp",
+    (5, 47): "invalid_schedule",
+    (5, 48): "resistance_timing",
+    (5, 49): "resistance_timeout",
+    (5, 50): "inductance_timing",
+    (5, 51): "delay_timing",
+    (9, 1): "alignment movement",
+    (9, 2): "ABN read unstable",
+    (10, 1): "closed-loop entry",
+}
+
+DETAIL_COIL_A_SAMPLE = (2, 1)
+DETAIL_COIL_B_SAMPLE = (2, 2)
+DETAIL_ENCODER_CHECK_READ_UNSTABLE = (4, 1)
+DETAIL_ENCODER_DIRECTION_SWEEP = (4, 2)
+DETAIL_ENCODER_DIRECTION_EXPECTED = (4, 40)
+DETAIL_ENCODER_DIRECTION_BOUNDS = (4, 41)
+DETAIL_EXCITATION = (5, 1)
+DETAIL_COIL_A_RESISTANCE = (5, 2)
+DETAIL_COIL_B_RESISTANCE = (5, 3)
+DETAIL_NO_USABLE_SAMPLES = (5, 20)
+DETAIL_MODEL_SCALE_ZERO = (5, 22)
+DETAIL_TRANSPORT_DELAY_TOO_LARGE = (5, 29)
+DETAIL_INDUCTANCE_FREQUENCY_OUT_OF_RANGE = (5, 32)
+DETAIL_INDUCTANCE_CAPTURE_REJECTED = (5, 33)
+DETAIL_RESISTANCE_CAPTURE_TIMING = (5, 34)
+DETAIL_RESISTANCE_CAPTURE_TIMING_CONT = (5, 35)
+DETAIL_INDUCTANCE_CAPTURE_TIMING = (5, 36)
+DETAIL_INDUCTANCE_CAPTURE_TIMING_CONT = (5, 37)
+DETAIL_DELAY_CAPTURE_TIMING = (5, 38)
+DETAIL_DELAY_CAPTURE_TIMING_CONT = (5, 39)
+DETAIL_RESISTANCE_CURRENT = (5, 40)
+DETAIL_INDUCTANCE_STATUS_REJECTED = (5, 41)
+DETAIL_INDUCTANCE_RAMP = (5, 42)
+DETAIL_ENCODER_ALIGN_MOVEMENT = (9, 1)
+DETAIL_ENCODER_ALIGN_READ_UNSTABLE = (9, 2)
+DETAIL_CLOSED_LOOP_ENTRY = (10, 1)

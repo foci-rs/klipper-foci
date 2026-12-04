@@ -7,6 +7,32 @@ from collections.abc import Sequence
 
 from ._vocabulary_generated import (
     COMMISSION_REASON_NAMES,
+    DETAIL_CLOSED_LOOP_ENTRY,
+    DETAIL_COIL_A_RESISTANCE,
+    DETAIL_COIL_A_SAMPLE,
+    DETAIL_COIL_B_RESISTANCE,
+    DETAIL_COIL_B_SAMPLE,
+    DETAIL_DELAY_CAPTURE_TIMING,
+    DETAIL_DELAY_CAPTURE_TIMING_CONT,
+    DETAIL_ENCODER_ALIGN_MOVEMENT,
+    DETAIL_ENCODER_ALIGN_READ_UNSTABLE,
+    DETAIL_ENCODER_CHECK_READ_UNSTABLE,
+    DETAIL_ENCODER_DIRECTION_BOUNDS,
+    DETAIL_ENCODER_DIRECTION_EXPECTED,
+    DETAIL_ENCODER_DIRECTION_SWEEP,
+    DETAIL_EXCITATION,
+    DETAIL_INDUCTANCE_CAPTURE_REJECTED,
+    DETAIL_INDUCTANCE_CAPTURE_TIMING,
+    DETAIL_INDUCTANCE_CAPTURE_TIMING_CONT,
+    DETAIL_INDUCTANCE_FREQUENCY_OUT_OF_RANGE,
+    DETAIL_INDUCTANCE_RAMP,
+    DETAIL_INDUCTANCE_STATUS_REJECTED,
+    DETAIL_MODEL_SCALE_ZERO,
+    DETAIL_NAMES,
+    DETAIL_RESISTANCE_CAPTURE_TIMING,
+    DETAIL_RESISTANCE_CAPTURE_TIMING_CONT,
+    DETAIL_RESISTANCE_CURRENT,
+    DETAIL_TRANSPORT_DELAY_TOO_LARGE,
     FAILURE_PHRASES,
     PHASE_NAMES,
 )
@@ -57,36 +83,22 @@ PROFILE_MAP: dict[str, int] = {
     "stiff": 2,
 }
 
-ELECTRICAL_ID_DETAIL_NAMES: dict[int, str] = {
-    1: "excitation",
-    2: "coil A resistance",
-    3: "coil B resistance",
-    20: "no usable per-coil samples",
-    21: "only one coil produced non-zero control-model tau",
-    22: "model scale rounded to zero",
-    23: "resistance below short threshold",
-    24: "resistance above open threshold",
-    25: "coil resistance mismatch",
-    26: "coil control-model tau mismatch",
-    28: "legacy inductance fit rejected",
-    29: "transport delay too large",
-    30: "legacy inductance fit point",
-    31: "legacy inductance fit correction",
-    32: "inductance frequency out of range",
-    33: "inductance AC capture rejected",
-    41: "inductance status rejected",
-    42: "inductance open-loop ramp",
-    47: "invalid_schedule",
-    48: "resistance_timing",
-    49: "resistance_timeout",
-    50: "inductance_timing",
-    51: "delay_timing",
-}
-
 TIMING_METHOD_NAMES: dict[int, str] = {
     0: "resistance",
     1: "inductance",
     2: "delay",
+}
+
+# Capture-timing detail -> timing method (an index into TIMING_METHOD_NAMES).
+TIMING_SUMMARY_DETAILS: dict[tuple[int, int], int] = {
+    DETAIL_RESISTANCE_CAPTURE_TIMING: 0,
+    DETAIL_INDUCTANCE_CAPTURE_TIMING: 1,
+    DETAIL_DELAY_CAPTURE_TIMING: 2,
+}
+TIMING_CONTINUATION_DETAILS: dict[tuple[int, int], int] = {
+    DETAIL_RESISTANCE_CAPTURE_TIMING_CONT: 0,
+    DETAIL_INDUCTANCE_CAPTURE_TIMING_CONT: 1,
+    DETAIL_DELAY_CAPTURE_TIMING_CONT: 2,
 }
 
 TIMING_STATUS_NAMES: dict[int, str] = {
@@ -145,12 +157,6 @@ CURRENT_AXIS_STATUS_NAMES: dict[int, str] = {
 }
 
 
-def _decode_coil_point(packed: int) -> tuple[str, int]:
-    coil = "A" if ((packed >> 4) & 0xF) == 0 else "B"
-    point = packed & 0xF
-    return coil, point
-
-
 def _signed_u32(value: int) -> int:
     return value if value < 0x8000_0000 else value - 0x1_0000_0000
 
@@ -169,66 +175,104 @@ def _decode_i16_pair(packed: int) -> tuple[int, int]:
     return _signed_u16(high), _signed_u16(low)
 
 
+def _detail_key(detail: dict) -> tuple[int, int]:
+    return detail["phase"], detail["code"]
+
+
 def _format_phase_scoped_detail(detail: dict, phase_name: str) -> str | None:
-    """Format details whose shape depends on the phase; None when no phase-scoped shape applies."""
-    code = detail["code"]
+    """Format a detail whose values have a known layout; None to fall back to the generic one."""
+    key = _detail_key(detail)
     value0 = detail["value0"]
     value1 = detail["value1"]
     value2 = detail["value2"]
-    if detail["phase"] == 5 and code == 42:
+    status = "FAIL" if detail["status"] else "PASS"
+    name = DETAIL_NAMES.get(key, "")
+    if key in (DETAIL_COIL_A_SAMPLE, DETAIL_COIL_B_SAMPLE):
+        coil = "A" if key == DETAIL_COIL_A_SAMPLE else "B"
         return (
-            f"{phase_name}: {ELECTRICAL_ID_DETAIL_NAMES[42]} (wait_us={int(value0)}, "
-            f"polls={int(detail['status'])}, entry_velocity={int(_signed_u32(value1))}, "
-            f"last_velocity={int(_signed_u32(value2))})"
+            f"{phase_name}: coil {coil} sample {status} (expected={int(_signed_u16(value0))} "
+            f"counts, other={int(_signed_u16(value1))} counts, raw=0x{value2:08x})"
         )
-    if detail["phase"] == 2 and code in (1, 2):
-        coil = "A" if code == 1 else "B"
-        expected = value0 if value0 < 0x8000 else value0 - 0x10000
-        other = value1 if value1 < 0x8000 else value1 - 0x10000
-        status = "FAIL" if detail["status"] else "PASS"
+    if key in (DETAIL_ENCODER_CHECK_READ_UNSTABLE, DETAIL_ENCODER_ALIGN_READ_UNSTABLE):
+        return f"{phase_name}: {name} (samples={int(value0)}/{int(value1)}/{int(value2)})"
+    if key == DETAIL_ENCODER_DIRECTION_SWEEP:
         return (
-            f"{phase_name}: coil {coil} sample {status} (expected={int(expected)} counts, other="
-            f"{int(other)} counts, raw=0x{value2:08x})"
-        )
-    if detail["phase"] == 4 and code == 1:
-        return (
-            f"{phase_name}: ABN read unstable (samples={int(value0)}/{int(value1)}/{int(value2)})"
-        )
-    if detail["phase"] == 4 and code == 2:
-        status = "FAIL" if detail["status"] else "PASS"
-        return (
-            f"{phase_name}: direction sweep {status} (start={int(value0)}, end={int(value1)}, "
+            f"{phase_name}: {name} {status} (start={int(value0)}, end={int(value1)}, "
             f"delta={int(value2)})"
         )
-    if detail["phase"] == 4 and code == 40:
+    if key == DETAIL_ENCODER_DIRECTION_EXPECTED:
         expected = _signed_u32(value1)
         observed = _signed_u32(value2)
         wrong_direction = ", wrong direction" if expected * observed < 0 else ""
         return (
-            f"{phase_name}: encoder direction FAIL (commanded={int(value0)} PHI_E, "
+            f"{phase_name}: {name} FAIL (commanded={int(value0)} PHI_E, "
             f"expected={int(expected)} counts, observed={int(observed)} counts"
             f"{wrong_direction})"
         )
-    if detail["phase"] == 4 and code == 41:
-        min_counts = _signed_u32(value0)
-        max_counts = _signed_u32(value1)
+    if key == DETAIL_ENCODER_DIRECTION_BOUNDS:
         return (
-            f"{phase_name}: encoder direction bounds (accepted={int(min_counts)}.."
-            f"{int(max_counts)} counts, pole_pairs={int(value2)})"
+            f"{phase_name}: {name} (accepted={int(_signed_u32(value0))}.."
+            f"{int(_signed_u32(value1))} counts, pole_pairs={int(value2)})"
         )
-    if detail["phase"] == 9 and code == 1:
-        status = "FAIL" if detail["status"] else "PASS"
+    if key == DETAIL_ENCODER_ALIGN_MOVEMENT:
         return (
-            f"{phase_name}: alignment movement {status} (movement={int(value0)}, min={int(value1)}"
+            f"{phase_name}: {name} {status} (movement={int(value0)}, min={int(value1)}"
             f", stability={int(value2)})"
         )
-    if detail["phase"] == 10 and code == 1:
+    if key == DETAIL_CLOSED_LOOP_ENTRY:
         kind = "runaway" if detail["status"] == 2 else "drift"
-        position_1 = value0 if value0 < 0x8000_0000 else value0 - 0x1_0000_0000
-        position_2 = value1 if value1 < 0x8000_0000 else value1 - 0x1_0000_0000
         return (
-            f"{phase_name}: {kind} FAIL (position_1={int(position_1)}, "
-            f"position_2={int(position_2)}, drift={int(value2)})"
+            f"{phase_name}: {kind} FAIL (position_1={int(_signed_u32(value0))}, "
+            f"position_2={int(_signed_u32(value1))}, drift={int(value2)})"
+        )
+    return _format_electrical_id_detail(detail, phase_name, name)
+
+
+def _format_electrical_id_detail(detail: dict, phase_name: str, name: str) -> str | None:
+    """Format an Electrical ID detail with a known layout; None for any other detail."""
+    key = _detail_key(detail)
+    value0 = detail["value0"]
+    value1 = detail["value1"]
+    value2 = detail["value2"]
+    if key == DETAIL_EXCITATION:
+        return (
+            f"{phase_name}: {name} (voltage_count={int(value0)}, ud_count={int(value1)}, "
+            f"openloop_rpm={int(value2)})"
+        )
+    if key in (DETAIL_COIL_A_RESISTANCE, DETAIL_COIL_B_RESISTANCE):
+        return (
+            f"{phase_name}: {name} (avg_current={int(value0)} counts, r_count_milli={int(value1)}, "
+            f"samples={int(value2)})"
+        )
+    if key == DETAIL_MODEL_SCALE_ZERO:
+        return f"{phase_name}: {name} (l_count_micro={int(value0)})"
+    if key == DETAIL_TRANSPORT_DELAY_TOO_LARGE:
+        return f"{phase_name}: {name} (theta_us={int(value0)}, tau_us={int(value1)})"
+    if key == DETAIL_INDUCTANCE_FREQUENCY_OUT_OF_RANGE:
+        return (
+            f"{phase_name}: {name} (realized_frequency_millihz={int(value0)}, elapsed_us="
+            f"{int(value1)}, samples={int(value2)})"
+        )
+    if key == DETAIL_INDUCTANCE_CAPTURE_REJECTED:
+        return _format_inductance_reject_detail(phase_name, name, value0, value1, value2)
+    if key in TIMING_SUMMARY_DETAILS or key in TIMING_CONTINUATION_DETAILS:
+        return _format_timing_detail(key, phase_name, value0, value1, value2)
+    if key == DETAIL_RESISTANCE_CURRENT:
+        tripped = ", power stage tripped" if detail["status"] else ""
+        return (
+            f"{phase_name}: {name} (peak={int(value0)}, steady_mean={int(value1)}, "
+            f"ceiling={int(value2)} counts{tripped})"
+        )
+    if key == DETAIL_INDUCTANCE_STATUS_REJECTED:
+        return (
+            f"{phase_name}: {name} (status_flags_or=0x{int(value0):08x}, "
+            f"entry_mask=0x{int(value1):02x})"
+        )
+    if key == DETAIL_INDUCTANCE_RAMP:
+        return (
+            f"{phase_name}: {name} (wait_us={int(value0)}, polls={int(detail['status'])}, "
+            f"entry_velocity={int(_signed_u32(value1))}, "
+            f"last_velocity={int(_signed_u32(value2))})"
         )
     return None
 
@@ -261,32 +305,28 @@ def _format_inductance_reject_detail(
 
 
 def _format_timing_detail(
-    phase_name: str, code: int, value0: int, value1: int, value2: int
-) -> str | None:
-    """Format capture timing details (codes 34-39); None for any other code."""
-    if code in (34, 36, 38):
-        method = (code - 34) // 2
-        method_name = TIMING_METHOD_NAMES.get(method, f"method {int(method)}")
-        valid_samples, requested_period_us = _decode_u16_pair(value0)
-        missed_samples = value1 & 0xFFFF
-        max_consecutive_misses = (value1 >> 16) & 0xFF
-        status_code = (value1 >> 24) & 0x7F
-        status_name = TIMING_STATUS_NAMES.get(status_code, f"unknown({int(status_code)})")
-        overflowed = ", overflowed" if (value1 >> 31) & 0x1 else ""
-        return (
-            f"{phase_name}: {method_name} capture timing: status={status_name} "
-            f"period_us={int(requested_period_us)} valid={int(valid_samples)} "
-            f"missed={int(missed_samples)} max_consecutive_misses={int(max_consecutive_misses)} "
-            f"max_lateness_us={int(value2)}{overflowed}"
-        )
-    if code in (35, 37, 39):
-        method = (code - 35) // 2
-        method_name = TIMING_METHOD_NAMES.get(method, f"method {int(method)}")
+    key: tuple[int, int], phase_name: str, value0: int, value1: int, value2: int
+) -> str:
+    """Format a capture-timing summary or its continuation line."""
+    if key in TIMING_CONTINUATION_DETAILS:
+        method_name = TIMING_METHOD_NAMES[TIMING_CONTINUATION_DETAILS[key]]
         return (
             f"{phase_name}: {method_name} capture timing (cont.): max_interval_us={int(value0)} "
             f"max_poll_wall_us={int(value1)} max_spi_wall_us={int(value2)}"
         )
-    return None
+    method_name = TIMING_METHOD_NAMES[TIMING_SUMMARY_DETAILS[key]]
+    valid_samples, requested_period_us = _decode_u16_pair(value0)
+    missed_samples = value1 & 0xFFFF
+    max_consecutive_misses = (value1 >> 16) & 0xFF
+    status_code = (value1 >> 24) & 0x7F
+    status_name = TIMING_STATUS_NAMES.get(status_code, f"unknown({int(status_code)})")
+    overflowed = ", overflowed" if (value1 >> 31) & 0x1 else ""
+    return (
+        f"{phase_name}: {method_name} capture timing: status={status_name} "
+        f"period_us={int(requested_period_us)} valid={int(valid_samples)} "
+        f"missed={int(missed_samples)} max_consecutive_misses={int(max_consecutive_misses)} "
+        f"max_lateness_us={int(value2)}{overflowed}"
+    )
 
 
 def _format_generic_detail(
@@ -300,88 +340,32 @@ def _format_generic_detail(
     return f"{phase_name}: {name}"
 
 
-def _format_code_detail(
-    phase_name: str, name: str, code: int, value0: int, value1: int, value2: int
-) -> str:
-    if code == 1:
-        return (
-            f"{phase_name}: {name} (voltage_count={int(value0)}, legacy_didt_cycles={int(value1)}, "
-            f"sample_period={int(value2)}us)"
-        )
-    if code in (2, 3):
-        return (
-            f"{phase_name}: {name} (avg_current={int(value0)} counts, r_count_milli={int(value1)}, "
-            f"samples={int(value2)})"
-        )
-    if code in (25, 26):
-        return f"{phase_name}: {name} ({int(value0)} permille, limit={int(value1)})"
-    if code == 28:
-        coil = "A" if value0 == 0 else "B"
-        return (
-            f"{phase_name}: {name} (coil={coil}, usable_points={int(value1)}, selected_mask=0x"
-            f"{value2:04x})"
-        )
-    if code == 30:
-        coil, point = _decode_coil_point(value0)
-        return (
-            f"{phase_name}: {name} (coil={coil} point={int(point)}, ud={int(value1)}, avg_delta="
-            f"{int(value2)} counts)"
-        )
-    if code == 31:
-        coil, point = _decode_coil_point(value0)
-        return (
-            f"{phase_name}: {name} (coil={coil} point={int(point)}, samples={int(value1)}, "
-            f"effective_ud={int(_signed_u32(value2))})"
-        )
-    if code == 32:
-        return (
-            f"{phase_name}: {name} (realized_frequency_millihz={int(value0)}, elapsed_us="
-            f"{int(value1)}, samples={int(value2)})"
-        )
-    if code == 33:
-        return _format_inductance_reject_detail(phase_name, name, value0, value1, value2)
-    if code == 41:
-        return (
-            f"{phase_name}: {name} (status_flags_or=0x{int(value0):08x}, "
-            f"entry_mask=0x{int(value1):02x})"
-        )
-    if code in (23, 24):
-        return f"{phase_name}: {name} (r_count_milli={int(value0)}, limit={int(value1)})"
-    if code == 22:
-        return f"{phase_name}: {name} (l_count_micro={int(value0)})"
-    if code == 29:
-        return f"{phase_name}: {name} (theta_us={int(value0)}, tau_us={int(value1)})"
-    return _format_generic_detail(phase_name, name, value0, value1, value2)
-
-
 def format_commission_detail(detail: dict) -> str:
     """Format one structured commissioning diagnostic detail."""
     phase_name = PHASE_NAMES.get(detail["phase"], f"Phase {int(detail['phase'])}")
-    code = detail["code"]
-    name = ELECTRICAL_ID_DETAIL_NAMES.get(code, f"diagnostic {int(code)}")
-    value0 = detail["value0"]
-    value1 = detail["value1"]
-    value2 = detail["value2"]
-    phase_scoped = _format_phase_scoped_detail(detail, phase_name)
-    if phase_scoped is not None:
-        return phase_scoped
-    timing = _format_timing_detail(phase_name, code, value0, value1, value2)
-    if timing is not None:
-        return timing
-    return _format_code_detail(phase_name, name, code, value0, value1, value2)
+    formatted = _format_phase_scoped_detail(detail, phase_name)
+    if formatted is not None:
+        return formatted
+    name = DETAIL_NAMES.get(_detail_key(detail), f"diagnostic {int(detail['code'])}")
+    return _format_generic_detail(
+        phase_name, name, detail["value0"], detail["value1"], detail["value2"]
+    )
 
 
 def _encoder_direction_sweep_failed(details: list[dict]) -> bool:
     """True when the collected details include a failed direction-sweep result."""
     return any(
-        detail["phase"] == 4 and detail["code"] == 2 and detail["status"] != 0 for detail in details
+        _detail_key(detail) == DETAIL_ENCODER_DIRECTION_SWEEP and detail["status"] != 0
+        for detail in details
     )
 
 
 def format_encoder_direction_failure(details: list[dict]) -> str:
     """Build the FAILED summary phrase for a failed direction-sweep phase."""
     generic = "encoder direction sweep didn't move as expected"
-    expected_detail = next((d for d in details if d["phase"] == 4 and d["code"] == 40), None)
+    expected_detail = next(
+        (d for d in details if _detail_key(d) == DETAIL_ENCODER_DIRECTION_EXPECTED), None
+    )
     if expected_detail is None:
         return generic
     expected = _signed_u32(expected_detail["value1"])

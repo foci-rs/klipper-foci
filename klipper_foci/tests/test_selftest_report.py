@@ -76,53 +76,6 @@ def test_commission_detail_handler_appends_to_details():
     ]
 
 
-def test_format_commission_detail_rejected_inductance_fit():
-    line = format_commission_detail(
-        {
-            "phase": 5,
-            "code": 28,
-            "status": 1,
-            "value0": 1,
-            "value1": 2,
-            "value2": 0b0101,
-        }
-    )
-    assert "Electrical ID" in line
-    assert "legacy inductance fit rejected" in line
-    assert "coil=B" in line
-    assert "usable_points=2" in line
-    assert "selected_mask=0x0005" in line
-
-
-def test_format_commission_detail_inductance_fit_points():
-    point = format_commission_detail(
-        {
-            "phase": 5,
-            "code": 30,
-            "status": 0,
-            "value0": 0x12,
-            "value1": 768,
-            "value2": 39,
-        }
-    )
-    correction = format_commission_detail(
-        {
-            "phase": 5,
-            "code": 31,
-            "status": 0,
-            "value0": 0x12,
-            "value1": 4750,
-            "value2": 0xFFFFFE9A,
-        }
-    )
-
-    assert "coil=B point=2" in point
-    assert "ud=768" in point
-    assert "avg_delta=39 counts" in point
-    assert "samples=4750" in correction
-    assert "effective_ud=-358" in correction
-
-
 def test_format_commission_detail_inductance_capture_rejected():
     phi = format_commission_detail(
         {
@@ -177,7 +130,7 @@ def test_format_commission_detail_measurements():
         }
     )
     assert "voltage_count=512" in excitation
-    assert "legacy_didt_cycles=5000" in excitation
+    assert "ud_count=5000" in excitation
     assert "coil A resistance" in resistance
     assert "avg_current=300 counts" in resistance
     assert "r_count_milli=1706" in resistance

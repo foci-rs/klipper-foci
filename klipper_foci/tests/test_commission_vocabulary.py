@@ -3,13 +3,13 @@
 import pytest
 
 from klipper_foci import commissioning
-from klipper_foci._vocabulary_generated import HARD_FAULT_CODES
+from klipper_foci._vocabulary_generated import DETAIL_NAMES, HARD_FAULT_CODES
 from klipper_foci.commissioning import (
     COMMISSION_REASON_NAMES,
-    ELECTRICAL_ID_DETAIL_NAMES,
     RESISTANCE_MEASUREMENT_UNSUPPORTED_CODES,
     TIMING_REJECTION_ERROR_CODES,
     TROUBLESHOOTING_DOC_LINKS,
+    format_commission_detail,
     format_commission_error_name,
     format_current_loop_failure_summary,
 )
@@ -41,7 +41,15 @@ def test_timing_error_names_match_firmware_wire_codes():
         51: "delay_timing",
     }
     assert {code: COMMISSION_REASON_NAMES[code] for code in expected} == expected
-    assert {code: ELECTRICAL_ID_DETAIL_NAMES[code] for code in expected} == expected
+    assert {code: DETAIL_NAMES[(5, code)] for code in expected} == expected
+
+
+@pytest.mark.parametrize("key", sorted(DETAIL_NAMES))
+def test_every_vocabulary_detail_formats_under_a_name(key):
+    phase, code = key
+    detail = {"phase": phase, "code": code, "status": 0, "value0": 0, "value1": 0, "value2": 0}
+
+    assert f"diagnostic {code}" not in format_commission_detail(detail)
 
 
 def test_analysis_overrun_has_a_dedicated_operator_label():
@@ -314,8 +322,8 @@ def test_discovery_stops_are_not_reported_as_safety_envelope_violations():
             5,
             6,
             7,
-            ("Encoder check: coil B resistance (avg_current=5 counts, r_count_milli=6, samples=7)"),
-            id="phase4_unlisted_code_uses_code_branch",
+            ("Encoder check: diagnostic 3 (value0=5, value1=6, value2=7)"),
+            id="unlisted_code_is_not_read_as_another_phase",
         ),
         pytest.param(
             10,
@@ -364,10 +372,7 @@ def test_discovery_stops_are_not_reported_as_safety_envelope_violations():
             10,
             20,
             30,
-            (
-                "Electrical ID: excitation (voltage_count=10, "
-                "legacy_didt_cycles=20, sample_period=30us)"
-            ),
+            ("Electrical ID: excitation (voltage_count=10, ud_count=20, openloop_rpm=30)"),
             id="code1",
         ),
         pytest.param(
@@ -395,78 +400,6 @@ def test_discovery_stops_are_not_reported_as_safety_envelope_violations():
                 "r_count_milli=20, samples=30)"
             ),
             id="code3",
-        ),
-        pytest.param(
-            5,
-            25,
-            0,
-            10,
-            20,
-            30,
-            ("Electrical ID: coil resistance mismatch (10 permille, limit=20)"),
-            id="code25",
-        ),
-        pytest.param(
-            5,
-            26,
-            0,
-            10,
-            20,
-            30,
-            ("Electrical ID: coil control-model tau mismatch (10 permille, limit=20)"),
-            id="code26",
-        ),
-        pytest.param(
-            5,
-            28,
-            0,
-            0,
-            3,
-            171,
-            (
-                "Electrical ID: legacy inductance fit rejected (coil=A, "
-                "usable_points=3, selected_mask=0x00ab)"
-            ),
-            id="code28_a",
-        ),
-        pytest.param(
-            5,
-            28,
-            0,
-            1,
-            3,
-            171,
-            (
-                "Electrical ID: legacy inductance fit rejected (coil=B, "
-                "usable_points=3, selected_mask=0x00ab)"
-            ),
-            id="code28_b",
-        ),
-        pytest.param(
-            5,
-            30,
-            0,
-            19,
-            40,
-            4294967280,
-            (
-                "Electrical ID: legacy inductance fit point (coil=B point=3, "
-                "ud=40, avg_delta=4294967280 counts)"
-            ),
-            id="code30",
-        ),
-        pytest.param(
-            5,
-            31,
-            0,
-            2,
-            40,
-            4294967280,
-            (
-                "Electrical ID: legacy inductance fit correction (coil=A "
-                "point=2, samples=40, effective_ud=-16)"
-            ),
-            id="code31",
         ),
         pytest.param(
             5,
@@ -665,26 +598,6 @@ def test_discovery_stops_are_not_reported_as_safety_envelope_violations():
         ),
         pytest.param(
             5,
-            23,
-            0,
-            10,
-            20,
-            0,
-            ("Electrical ID: resistance below short threshold (r_count_milli=10, limit=20)"),
-            id="code23",
-        ),
-        pytest.param(
-            5,
-            24,
-            0,
-            10,
-            20,
-            0,
-            ("Electrical ID: resistance above open threshold (r_count_milli=10, limit=20)"),
-            id="code24",
-        ),
-        pytest.param(
-            5,
             29,
             0,
             10,
@@ -692,6 +605,29 @@ def test_discovery_stops_are_not_reported_as_safety_envelope_violations():
             0,
             ("Electrical ID: transport delay too large (theta_us=10, tau_us=20)"),
             id="code29",
+        ),
+        pytest.param(
+            5,
+            40,
+            1,
+            1419,
+            1385,
+            1600,
+            (
+                "Electrical ID: resistance current (peak=1419, steady_mean=1385, ceiling=1600 "
+                "counts, power stage tripped)"
+            ),
+            id="code40",
+        ),
+        pytest.param(
+            9,
+            2,
+            1,
+            500,
+            600,
+            500,
+            "Encoder alignment: ABN read unstable (samples=500/600/500)",
+            id="align_read_unstable",
         ),
         pytest.param(
             5,
