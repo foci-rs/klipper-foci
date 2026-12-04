@@ -52,17 +52,18 @@ def test_success_line_marks_plant_gain_unavailable(plant_gain_milli):
     assert "velocity_p=516 velocity_i=258 position_p=164" in line
 
 
-def _fail_terminal(status, with_detail=False):
+RAMP_DETAIL = {"phase": 5, "code": 42, "status": 11, "value0": 2050, "value1": 0, "value2": 845}
+
+
+def _fail_terminal(status, with_detail=False, debug=True):
     d = make_driver()
-    d.global_config.debug = True
+    d.global_config.debug = debug
     result = complete_commission_result()
     result["status"] = status
 
     def drive(_args):
         if with_detail:
-            d.commissioning.handle_commission_detail(
-                {"phase": 5, "code": 28, "status": 1, "value0": 0, "value1": 0, "value2": 0}
-            )
+            d.commissioning.handle_commission_detail(RAMP_DETAIL)
         d.commissioning.result = result
         d.commissioning.done = True
 
@@ -73,10 +74,13 @@ def _fail_terminal(status, with_detail=False):
     return gcmd
 
 
-def _fail_mid_run(code):
+def _fail_mid_run(code, with_detail=False):
     d = make_driver()
+    d.global_config.debug = False
 
     def drive(_args):
+        if with_detail:
+            d.commissioning.handle_commission_detail(RAMP_DETAIL)
         d.commissioning.error_code = code
         d.commissioning.last_phase_id = 5
 
@@ -92,6 +96,28 @@ def test_terminal_failure_logs_collected_diagnostics(caplog):
         _fail_terminal(32, with_detail=True)
 
     assert "commissioning diagnostics" in caplog.text
+
+
+RAMP_LINE = (
+    "Electrical ID: inductance open-loop ramp (wait_us=2050, polls=11, entry_velocity=0, "
+    "last_velocity=845)"
+)
+
+
+def test_terminal_failure_logs_diagnostics_without_debug(caplog):
+    with caplog.at_level(logging.INFO, logger="klipper_foci.commissioning"):
+        gcmd = _fail_terminal(32, with_detail=True, debug=False)
+
+    assert RAMP_LINE in caplog.text
+    assert not any("commissioning diagnostics" in line for line in gcmd._responses)
+
+
+def test_mid_run_failure_logs_diagnostics_without_debug(caplog):
+    with caplog.at_level(logging.INFO, logger="klipper_foci.commissioning"):
+        gcmd = _fail_mid_run(32, with_detail=True)
+
+    assert RAMP_LINE in caplog.text
+    assert not any("commissioning diagnostics" in line for line in gcmd._responses)
 
 
 @pytest.mark.parametrize("code", [32, 125])

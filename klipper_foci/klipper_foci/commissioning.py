@@ -810,12 +810,12 @@ class CommissioningWorkflow:
         return gcmd.error(f"FOCI_SETUP failed: {name} (code {code})")
 
     def _report_commission_diagnostics(self) -> None:
-        """Log the collected commissioning detail lines (debug only)."""
+        """Log the detail lines collected for a failed commission to klippy.log."""
         if not self.details:
             return
         detail_lines = [f"FOCI {self.driver.stepper_name} commissioning diagnostics:"]
         detail_lines.extend(f"  {format_commission_detail(detail)}" for detail in self.details)
-        report_detail(log, self.driver.global_config.debug, "\n".join(detail_lines))
+        log.info("\n".join(detail_lines))
 
     @staticmethod
     def _report_rerun_advice(gcmd, code: int) -> None:
