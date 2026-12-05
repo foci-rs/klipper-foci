@@ -205,6 +205,8 @@ DETAIL_NAMES: dict[tuple[int, int], str] = {
     (5, 40): "resistance current",
     (5, 41): "inductance status rejected",
     (5, 42): "inductance open-loop ramp",
+    (5, 43): "inductance open-loop setup",
+    (5, 44): "inductance open-loop drive",
     (5, 47): "invalid_schedule",
     (5, 48): "resistance_timing",
     (5, 49): "resistance_timeout",
@@ -238,6 +240,8 @@ DETAIL_DELAY_CAPTURE_TIMING_CONT = (5, 39)
 DETAIL_RESISTANCE_CURRENT = (5, 40)
 DETAIL_INDUCTANCE_STATUS_REJECTED = (5, 41)
 DETAIL_INDUCTANCE_RAMP = (5, 42)
+DETAIL_INDUCTANCE_OPEN_LOOP_SETUP = (5, 43)
+DETAIL_INDUCTANCE_OPEN_LOOP_DRIVE = (5, 44)
 DETAIL_ENCODER_ALIGN_MOVEMENT = (9, 1)
 DETAIL_ENCODER_ALIGN_READ_UNSTABLE = (9, 2)
 DETAIL_CLOSED_LOOP_ENTRY = (10, 1)

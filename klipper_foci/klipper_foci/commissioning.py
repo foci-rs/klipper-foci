@@ -25,6 +25,8 @@ from ._vocabulary_generated import (
     DETAIL_INDUCTANCE_CAPTURE_TIMING,
     DETAIL_INDUCTANCE_CAPTURE_TIMING_CONT,
     DETAIL_INDUCTANCE_FREQUENCY_OUT_OF_RANGE,
+    DETAIL_INDUCTANCE_OPEN_LOOP_DRIVE,
+    DETAIL_INDUCTANCE_OPEN_LOOP_SETUP,
     DETAIL_INDUCTANCE_RAMP,
     DETAIL_INDUCTANCE_STATUS_REJECTED,
     DETAIL_MODEL_SCALE_ZERO,
@@ -99,6 +101,13 @@ TIMING_CONTINUATION_DETAILS: dict[tuple[int, int], int] = {
     DETAIL_RESISTANCE_CAPTURE_TIMING_CONT: 0,
     DETAIL_INDUCTANCE_CAPTURE_TIMING_CONT: 1,
     DETAIL_DELAY_CAPTURE_TIMING_CONT: 2,
+}
+
+# Register names of the open-loop readback details, in value order. Status bit n marks a failed
+# read of value n.
+OPEN_LOOP_READBACK_FIELDS: dict[tuple[int, int], tuple[str, str, str]] = {
+    DETAIL_INDUCTANCE_OPEN_LOOP_SETUP: ("acceleration", "velocity_target", "mode"),
+    DETAIL_INDUCTANCE_OPEN_LOOP_DRIVE: ("phi_e_selection", "motion_mode", "pwm_chop"),
 }
 
 TIMING_STATUS_NAMES: dict[int, str] = {
@@ -268,6 +277,14 @@ def _format_electrical_id_detail(detail: dict, phase_name: str, name: str) -> st
             f"{phase_name}: {name} (status_flags_or=0x{int(value0):08x}, "
             f"entry_mask=0x{int(value1):02x})"
         )
+    if key in OPEN_LOOP_READBACK_FIELDS:
+        values = (value0, value1, value2)
+        names = OPEN_LOOP_READBACK_FIELDS[key]
+        fields = ", ".join(
+            f"{field}=read failed" if detail["status"] >> index & 1 else f"{field}={int(value)}"
+            for index, (field, value) in enumerate(zip(names, values, strict=True))
+        )
+        return f"{phase_name}: {name} ({fields})"
     if key == DETAIL_INDUCTANCE_RAMP:
         return (
             f"{phase_name}: {name} (wait_us={int(value0)}, polls={int(detail['status'])}, "

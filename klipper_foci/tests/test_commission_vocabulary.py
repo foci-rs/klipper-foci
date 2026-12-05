@@ -631,6 +631,32 @@ def test_discovery_stops_are_not_reported_as_safety_envelope_violations():
         ),
         pytest.param(
             5,
+            43,
+            0b010,
+            1048575,
+            0xFFFF_FFFF,
+            0,
+            (
+                "Electrical ID: inductance open-loop setup (acceleration=1048575, "
+                "velocity_target=read failed, mode=0)"
+            ),
+            id="code43_failed_read",
+        ),
+        pytest.param(
+            5,
+            44,
+            0,
+            2,
+            8,
+            7,
+            (
+                "Electrical ID: inductance open-loop drive (phi_e_selection=2, motion_mode=8, "
+                "pwm_chop=7)"
+            ),
+            id="code44",
+        ),
+        pytest.param(
+            5,
             42,
             11,
             2_050,
