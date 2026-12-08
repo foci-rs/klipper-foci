@@ -156,8 +156,6 @@ def test_only_newlines_split_lines():
     assert removals == [Removal("foci", "mode", 4)]
 
 
-# --- include tree, transactional write and CLI ---
-
 NOW = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
 STAMP = "20261208T120000Z"
 DIRTY = "[foci stepper_x]\nrun_current: 2.3\nautotune_status: tuned\n"
@@ -178,6 +176,31 @@ def test_includes_followed_with_globs_nested_and_cycles(tmp_path):
     assert names == ["printer.cfg", "a.cfg", "b.cfg", "c.cfg"]
     assert len(warnings) == 1
     assert "missing.cfg" in warnings[0]
+
+
+def test_include_resolves_against_symlink_location_not_target(tmp_path):
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "cfg").mkdir()
+    (tmp_path / "repo" / "printer.cfg").write_text("[include foci.cfg]\n")
+    (tmp_path / "cfg" / "printer.cfg").symlink_to(tmp_path / "repo" / "printer.cfg")
+    (tmp_path / "cfg" / "foci.cfg").write_text(DIRTY)
+    files, warnings = resolve_config_files(tmp_path / "cfg" / "printer.cfg")
+    assert [f.parent.name for f in files] == ["repo", "cfg"]
+    assert warnings == []
+    results, _ = migrate(tmp_path / "cfg" / "printer.cfg", now=NOW)
+    assert "autotune_status" not in (tmp_path / "cfg" / "foci.cfg").read_text()
+    assert results[1].removals
+
+
+def test_symlinked_directory_includes_siblings_and_visits_each_file_once(tmp_path):
+    (tmp_path / "repo" / "config").mkdir(parents=True)
+    (tmp_path / "repo" / "config" / "a.cfg").write_text("[include b.cfg]\n")
+    (tmp_path / "repo" / "config" / "b.cfg").write_text(DIRTY)
+    (tmp_path / "config").symlink_to(tmp_path / "repo" / "config")
+    (tmp_path / "printer.cfg").write_text("[include config/a.cfg]\n[include config/b.cfg]\n")
+    files, warnings = resolve_config_files(tmp_path / "printer.cfg")
+    assert [f.name for f in files] == ["printer.cfg", "a.cfg", "b.cfg"]
+    assert warnings == []
 
 
 def test_symlinked_config_edits_target_and_backs_up_beside_it(tmp_path):

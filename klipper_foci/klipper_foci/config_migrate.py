@@ -1,4 +1,9 @@
-"""Pure text filter that strips retired options from foci config sections."""
+"""Strip options retired in foci 0.5.0 from Klipper config text and config trees.
+
+`strip_retired` is a pure text filter over foci sections. `migrate` and the command-line
+entry point apply it in place to a root config and its `[include]` tree, writing a backup
+beside each changed file and restoring earlier files if a write fails.
+"""
 
 import argparse
 import glob
@@ -136,10 +141,12 @@ _MISC = frozenset(
     }
 )
 
+_STALL_DISTANCE = "stall_distance"
+
 RETIRED_KEYS: frozenset[str] = (
     _AUTOTUNE
     | _COMMISSIONED
-    | frozenset({"stall_distance", "velocity_feedforward_multiplier"})
+    | frozenset({_STALL_DISTANCE, "velocity_feedforward_multiplier"})
     | _RESISTANCE
     | _INDUCTANCE
     | _CURRENT_LOOP
@@ -301,27 +308,29 @@ def resolve_config_files(root: Path) -> tuple[list[Path], list[str]]:
     """Return the root config and its includes in include order, plus warnings.
 
     Include headers are read from the hand-written part of each file only. Relative
-    patterns resolve against the including file's directory and may be globs. Paths are
-    symlink-resolved and listed once. A non-glob include that does not exist yields a
+    patterns resolve against the directory of the path through which the including file
+    was reached, as Klipper does, and may be globs. Listed paths are symlink-resolved and
+    appear once. A non-glob include that does not exist yields a
     warning instead of an error.
     """
     files: list[Path] = []
     warnings: list[str] = []
     seen: set[Path] = set()
 
-    def visit(path: Path) -> None:
-        resolved = path.resolve()
+    def visit(encountered: Path) -> None:
+        resolved = encountered.resolve()
         if resolved in seen:
             return
         seen.add(resolved)
         files.append(resolved)
+        base = os.path.dirname(os.path.abspath(encountered))
         text = _hand_written_part(_read_text(resolved))
         for line in _LINES.findall(text):
             match = _INCLUDE.match(line.rstrip("\r\n"))
             if not match:
                 continue
             pattern = match.group(1)
-            hits = sorted(glob.glob(os.path.join(str(resolved.parent), pattern)))
+            hits = sorted(glob.glob(os.path.join(base, pattern)))
             if not hits and not _GLOB_CHARS & set(pattern):
                 warnings.append(f"{resolved}: included file not found: {pattern}")
             for hit in hits:
@@ -444,7 +453,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{result.path}: {label} {result.backup}")
         for removal in result.removals:
             print(f"  removed [{removal.section}] {removal.key}")
-    if any(r.key == "stall_distance" for f in changed for r in f.removals):
+    if any(r.key == _STALL_DISTANCE for f in changed for r in f.removals):
         print(
             "note: stall_distance was removed; set stall_ceiling_mm and stall_margin_mm "
             "to configure stall detection."
