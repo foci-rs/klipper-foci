@@ -260,7 +260,14 @@ _DEFAULT_CONFIG = "~/printer_data/config/printer.cfg"
 
 
 class MigrationError(Exception):
-    """Raised when the migration cannot read, write or restore a config file."""
+    """Raised when the migration cannot read, write or restore a config file.
+
+    `warnings` holds the include warnings gathered before the failure.
+    """
+
+    def __init__(self, message: str, warnings: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.warnings: list[str] = warnings or []
 
 
 @dataclass
@@ -333,6 +340,7 @@ def _restore(replaced: list[tuple[Path, Path]]) -> None:
             shutil.copy2(backup, tmp)
             os.replace(tmp, path)
         except OSError as err:
+            tmp.unlink(missing_ok=True)
             failures.append(f"{path} (backup kept at {backup}): {err}")
     if failures:
         raise MigrationError("restore failed for " + "; ".join(failures))
@@ -385,7 +393,10 @@ def migrate(
             assert result.backup is not None
             tmp = result.path.with_name(f"{result.path.name}.{os.getpid()}.tmp")
             try:
-                tmp.write_bytes(new_text.encode("utf-8"))
+                with tmp.open("wb") as handle:
+                    handle.write(new_text.encode("utf-8"))
+                    handle.flush()
+                    os.fsync(handle.fileno())
                 shutil.copymode(result.path, tmp)
                 os.replace(tmp, result.path)
             except OSError:
@@ -393,8 +404,13 @@ def migrate(
                 raise
             replaced.append((result.path, result.backup))
     except OSError as err:
-        _restore(replaced)
-        raise MigrationError(f"cannot write {failing}: {err}; earlier files restored") from err
+        try:
+            _restore(replaced)
+        except MigrationError as restore_err:
+            raise MigrationError(f"cannot write {failing}: {err}; {restore_err}", warnings) from err
+        raise MigrationError(
+            f"cannot write {failing}: {err}; earlier files restored", warnings
+        ) from err
     return results, warnings
 
 
@@ -412,6 +428,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         results, warnings = migrate(Path(args.config).expanduser(), dry_run=args.dry_run)
     except MigrationError as err:
+        for warning in err.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
         print(f"error: {err}", file=sys.stderr)
         return 1
 

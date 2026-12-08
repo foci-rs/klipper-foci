@@ -276,3 +276,47 @@ def test_main_reports_removals_and_stall_distance_warning(tmp_path, capsys):
 def test_main_on_missing_config_fails(tmp_path, capsys):
     assert main(["--config", str(tmp_path / "nope.cfg")]) != 0
     assert capsys.readouterr().err.strip()
+
+
+def test_restore_failure_reports_write_and_restore_errors_and_leaves_no_temp_files(
+    tmp_path, monkeypatch
+):
+    first = tmp_path / "printer.cfg"
+    second = tmp_path / "extra.cfg"
+    first.write_text("[include extra.cfg]\n" + DIRTY)
+    second.write_text(DIRTY)
+    real_replace = os.replace
+    calls = []
+
+    def failing_after_first(src, dst):
+        calls.append(dst)
+        if len(calls) == 1:
+            real_replace(src, dst)
+        elif len(calls) == 2:
+            raise OSError("disk full")
+        else:
+            raise OSError("restore blocked")
+
+    monkeypatch.setattr(config_migrate.os, "replace", failing_after_first)
+    with pytest.raises(MigrationError) as exc:
+        migrate(first, now=NOW)
+    message = str(exc.value)
+    assert f"cannot write {second.resolve()}: disk full" in message
+    assert f"restore failed for {first.resolve()}" in message
+    assert "restore blocked" in message
+    leftovers = [p.name for p in tmp_path.iterdir() if p.suffix in (".restore", ".tmp")]
+    assert leftovers == []
+
+
+def test_main_prints_include_warnings_when_migration_fails(tmp_path, monkeypatch, capsys):
+    cfg = tmp_path / "printer.cfg"
+    cfg.write_text("[include missing.cfg]\n" + DIRTY)
+
+    def broken(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config_migrate.os, "replace", broken)
+    assert main(["--config", str(cfg)]) == 1
+    err = capsys.readouterr().err
+    assert "included file not found: missing.cfg" in err
+    assert "disk full" in err
