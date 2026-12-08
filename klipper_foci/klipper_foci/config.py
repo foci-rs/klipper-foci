@@ -31,27 +31,6 @@ DEFAULT_STALL_PERSISTENCE_TICKS = 3
 MAX_STALL_PERSISTENCE_TICKS = 255
 POSITION_UNITS_PER_REV = 65536
 COMMISSIONED_STATUS = "commissioned"
-LEGACY_CONFIG_KEYS: tuple[str, ...] = (
-    "autotune_status",
-    "autotune_profile",
-    "autotune_mode",
-    "autotune_probed_velocity_mrev_s",
-    "autotune_d_eq_q",
-    "autotune_confidence_q",
-    "autotune_band_lower_percent",
-    "autotune_band_upper_percent",
-    "autotune_band_position_q",
-    "autotune_position_bound_units",
-    "autotune_position_homing_peak_units",
-    "autotune_position_motion_cruise_units",
-    "autotune_position_velocity_ceiling_reached",
-    "autotune_position_peak_velocity_mrev_s",
-    "commissioned_velocity_p",
-    "commissioned_velocity_i",
-    "commissioned_position_p",
-    "commissioned_position_i",
-    "commissioned_velocity_limit",
-)
 
 
 def gain_to_permille(gain: float) -> int:
@@ -181,21 +160,6 @@ def _filter_hz(config, section_name, option, max_hz):
             f"{section_name}]"
         )
     return value
-
-
-def _drain_legacy_keys(config, section_name) -> None:
-    """Read and discard every retired option so Klipper's unused-option check passes.
-
-    The values are never interpreted. One warning names the keys found.
-    """
-    found = [key for key in LEGACY_CONFIG_KEYS if config.get(key, None) is not None]
-    if found:
-        logging.warning(
-            "FOCI %s: ignoring legacy config keys no longer used: %s. Delete them from "
-            "printer.cfg and the SAVE_CONFIG block, then re-run FOCI_SETUP.",
-            section_name,
-            ", ".join(found),
-        )
 
 
 @dataclass(frozen=True)
@@ -328,10 +292,6 @@ def _parse_stall_settings(config) -> _StallSettings:
             f"stall_margin_mm {stall_margin_mm:.3f} in [{name}] must be less than "
             f"stall_ceiling_mm {stall_ceiling_mm:.3f}"
         )
-    if config.get("stall_distance", None) is not None:
-        raise config.error(
-            f"[{name}] stall_distance is removed; use stall_ceiling_mm and stall_margin_mm instead"
-        )
     stall_persistence = config.getint(
         "stall_persistence",
         DEFAULT_STALL_PERSISTENCE_TICKS,
@@ -427,7 +387,6 @@ def _parse_identified_values(config) -> _IdentifiedValues:
 
     commissioning_profile = config.get("commissioning_profile", None)
     commissioning_status = config.get("commissioning_status", None)
-    _drain_legacy_keys(config, config.get_name())
     return _IdentifiedValues(
         identified_r_count_milli=identified_r_count_milli,
         identified_plant_gain_milli=identified_plant_gain_milli,

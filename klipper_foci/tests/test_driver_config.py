@@ -780,61 +780,6 @@ COMMISSIONED_VALUES = {
     "pid_velocity_limit": 300000,
 }
 
-LEGACY_AUTOTUNE_KEYS = (
-    "autotune_status",
-    "autotune_profile",
-    "autotune_mode",
-    "autotune_probed_velocity_mrev_s",
-    "autotune_d_eq_q",
-    "autotune_confidence_q",
-    "autotune_band_lower_percent",
-    "autotune_band_upper_percent",
-    "autotune_band_position_q",
-    "autotune_position_bound_units",
-    "autotune_position_homing_peak_units",
-    "autotune_position_motion_cruise_units",
-    "autotune_position_velocity_ceiling_reached",
-    "autotune_position_peak_velocity_mrev_s",
-)
-
-LEGACY_COMMISSIONED_KEYS = (
-    "commissioned_velocity_p",
-    "commissioned_velocity_i",
-    "commissioned_position_p",
-    "commissioned_position_i",
-    "commissioned_velocity_limit",
-)
-
-# The [foci stepper_x] options a pre-change FOCI_SETUP wrote into the SAVE_CONFIG block.
-PRE_CHANGE_SAVE_CONFIG_BLOCK = {
-    "pid_flux_p": "256",
-    "pid_flux_i": "416",
-    "pid_torque_p": "257",
-    "pid_torque_i": "432",
-    "commissioned_velocity_p": "1152",
-    "commissioned_velocity_i": "0",
-    "commissioned_position_p": "640",
-    "commissioned_position_i": "0",
-    "commissioned_velocity_limit": "500000",
-    "identified_r_count_milli": "1706",
-    "identified_lambda_us": "0",
-    "identified_theta_e_us": "160",
-    "identified_theta_source": "1",
-    "identified_bandwidth_hz": "1600",
-    "identified_tau_e_us": "729",
-    "identified_inner_warning_flags": "0",
-    "identified_r_count_slope_milli": "1042",
-    "identified_l_source": "1",
-    "identified_l_reactance_count_ratio_milli": "8600",
-    "identified_l_saliency_status": "1",
-    "identified_current_gains_source": "1",
-    "identified_current_gains_tier": "2",
-    "identified_current_retry_budget_exhausted": "0",
-    "identified_current_failure_reason": "0",
-    "autotune_profile": "balanced",
-    "autotune_status": "commissioned",
-}
-
 # The exact text foci-tune's config_block::render produces for velocity_p=1408, velocity_i=48,
 # position_p=704, position_i=0 and the four filters at a 25 kHz PWM.
 FOCI_TUNE_CONFIG_BLOCK = """[foci stepper_x]
@@ -1073,49 +1018,12 @@ def test_handle_connect_installs_validation_result():
     assert driver.state.active_gains["velocity_p"] == 1100
 
 
-def test_pre_change_save_config_block_loads_uncommissioned_and_ignores_commissioned_gains(
-    caplog,
-):
-    printer, _chips, sections, config = make_foci_config(foci_values=PRE_CHANGE_SAVE_CONFIG_BLOCK)
+def test_retired_key_in_foci_section_is_left_unread_so_klipper_reports_it():
+    _printer, _chips, _sections, config = make_foci_config(foci_values={"autotune_status": "tuned"})
+
     parse_driver_config(config)
-    assert config.unused_options() == []
-    caplog.clear()
-    driver = make_config_driver(printer, sections, "foci stepper_x")
-    driver._handle_mcu_identify()
 
-    driver._handle_connect()
-
-    assert driver.state.runtime_status == "uncommissioned"
-    assert driver.state.active_gains is None
-    cmds = driver.protocol.commands
-    assert cmds.set_position_gains.call_count == 0
-    assert cmds.set_velocity_limit.call_count == 0
-    legacy_warnings = [r for r in caplog.records if "legacy" in r.getMessage()]
-    assert len(legacy_warnings) == 1
-    message = legacy_warnings[0].getMessage()
-    assert legacy_warnings[0].levelname == "WARNING"
-    for key in ("autotune_profile", "autotune_status", *LEGACY_COMMISSIONED_KEYS):
-        assert key in message
-    assert "FOCI_SETUP" in message
-
-
-def test_every_legacy_key_is_read_and_discarded_without_interpretation():
-    legacy = dict.fromkeys((*LEGACY_AUTOTUNE_KEYS, *LEGACY_COMMISSIONED_KEYS), "not-a-number")
-    _printer, _chips, _sections, config = make_foci_config(foci_values=legacy)
-
-    parsed = parse_driver_config(config)
-
-    assert config.unused_options() == []
-    assert parsed.commissioning_status is None
-    assert parsed.commissioning_profile is None
-    assert parsed.pid_velocity_p is None
-    assert parsed.pid_velocity_limit is None
-
-
-def test_clean_config_logs_no_legacy_warning(caplog):
-    parsed_config_with(COMMISSIONED_VALUES)
-
-    assert "legacy" not in caplog.text
+    assert "autotune_status" in config.unused_options()
 
 
 def test_foci_tune_block_over_commissioned_config_becomes_the_active_gains():
@@ -1416,7 +1324,6 @@ def test_stall_margin_rejected_when_units_collapse_at_rounding_boundary():
         {"stall_ceiling_mm": "0.5", "stall_margin_mm": "0.6"},
         {"stall_persistence": "0"},
         {"stall_persistence": "256"},
-        {"stall_distance": "0.5"},
     ],
 )
 def test_homing_config_rejects_out_of_range(values):
@@ -1521,16 +1428,6 @@ def test_parse_driver_config_rejects_stall_margin_not_below_ceiling():
     )
 
 
-def test_parse_driver_config_rejects_removed_stall_distance():
-    with pytest.raises(CommandError) as excinfo:
-        _parse_with_foci_values({"stall_distance": "0.5"})
-
-    assert str(excinfo.value) == (
-        "[foci stepper_x] stall_distance is removed; use stall_ceiling_mm and "
-        "stall_margin_mm instead"
-    )
-
-
 def test_parse_driver_config_rejects_stall_ceiling_above_quarter_rotation_distance():
     with pytest.raises(CommandError) as excinfo:
         _parse_with_foci_values({"stall_ceiling_mm": "10.1"})
@@ -1571,24 +1468,6 @@ def test_parse_driver_config_reports_first_of_two_simultaneous_faults():
 
     assert "encoder_ppr" in str(excinfo.value)
     assert "homing_current" not in str(excinfo.value)
-
-
-def test_parse_driver_config_reports_stall_fault_before_stepper_geometry_fault():
-    with pytest.raises(CommandError) as excinfo:
-        _parse_with_foci_values(
-            {"stall_distance": "0.5"},
-            stepper_values={"microsteps": 0, "full_steps_per_rotation": 200},
-        )
-
-    assert "stall_distance is removed" in str(excinfo.value)
-
-
-def test_parse_driver_config_reports_current_fault_before_stall_fault():
-    with pytest.raises(CommandError) as excinfo:
-        _parse_with_foci_values({"homing_current": "2.3", "stall_distance": "0.5"})
-
-    assert "homing_current" in str(excinfo.value)
-    assert "stall_distance" not in str(excinfo.value)
 
 
 def test_drivers_register_with_the_shared_move_guard():
