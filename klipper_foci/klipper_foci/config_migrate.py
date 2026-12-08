@@ -1,7 +1,14 @@
 """Pure text filter that strips retired options from foci config sections."""
 
+import argparse
+import glob
+import os
 import re
+import shutil
+import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
 _AUTOTUNE = frozenset(
     "autotune_" + name
@@ -244,3 +251,188 @@ def strip_retired(text: str) -> tuple[str, list[Removal]]:
 
     close_section()
     return "".join(out), removals
+
+
+_INCLUDE = re.compile(r"^\[include\s+(\S.*?)\]\s*(?:[#;].*)?$")
+_GLOB_CHARS = frozenset("*?[")
+_BACKUP_TAG = "bak-foci-0.5.0"
+_DEFAULT_CONFIG = "~/printer_data/config/printer.cfg"
+
+
+class MigrationError(Exception):
+    """Raised when the migration cannot read, write or restore a config file."""
+
+
+@dataclass
+class FileResult:
+    """Outcome for one config file: its backup (if changed) and the removed options."""
+
+    path: Path
+    backup: Path | None
+    removals: list[Removal]
+
+
+def _read_text(path: Path) -> str:
+    """Read a file as UTF-8 without translating line endings."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise MigrationError(f"cannot read {path}: {err}") from err
+
+
+def _hand_written_part(text: str) -> str:
+    """Return the text before the SAVE_CONFIG marker."""
+    lines: list[str] = []
+    for line in _LINES.findall(text):
+        if _BLOCK_MARKER.match(line):
+            break
+        lines.append(line)
+    return "".join(lines)
+
+
+def resolve_config_files(root: Path) -> tuple[list[Path], list[str]]:
+    """Return the root config and its includes in include order, plus warnings.
+
+    Include headers are read from the hand-written part of each file only. Relative
+    patterns resolve against the including file's directory and may be globs. Paths are
+    symlink-resolved and listed once. A non-glob include that does not exist yields a
+    warning instead of an error.
+    """
+    files: list[Path] = []
+    warnings: list[str] = []
+    seen: set[Path] = set()
+
+    def visit(path: Path) -> None:
+        resolved = path.resolve()
+        if resolved in seen:
+            return
+        seen.add(resolved)
+        files.append(resolved)
+        text = _hand_written_part(_read_text(resolved))
+        for line in _LINES.findall(text):
+            match = _INCLUDE.match(line.rstrip("\r\n"))
+            if not match:
+                continue
+            pattern = match.group(1)
+            hits = sorted(glob.glob(os.path.join(str(resolved.parent), pattern)))
+            if not hits and not _GLOB_CHARS & set(pattern):
+                warnings.append(f"{resolved}: included file not found: {pattern}")
+            for hit in hits:
+                visit(Path(hit))
+
+    visit(root)
+    return files, warnings
+
+
+def _restore(replaced: list[tuple[Path, Path]]) -> None:
+    """Put each backup back over its original via a temp file beside it."""
+    failures: list[str] = []
+    for path, backup in replaced:
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.restore")
+        try:
+            shutil.copy2(backup, tmp)
+            os.replace(tmp, path)
+        except OSError as err:
+            failures.append(f"{path} (backup kept at {backup}): {err}")
+    if failures:
+        raise MigrationError("restore failed for " + "; ".join(failures))
+
+
+def migrate(
+    root: Path, *, dry_run: bool = False, now: datetime | None = None
+) -> tuple[list[FileResult], list[str]]:
+    """Strip retired options from the config tree rooted at `root`.
+
+    Changed files are backed up beside the (symlink-resolved) file as
+    `<name>.bak-foci-0.5.0-<UTC timestamp>`, then rewritten through a temp file and
+    an atomic rename. If any write fails, files already replaced are restored from
+    their backups, which stay in place.
+
+    Returns per-file results and include warnings.
+
+    Raises:
+        MigrationError: a file cannot be read, written or restored.
+    """
+    if not root.is_file():
+        raise MigrationError(f"config file not found: {root}")
+    files, warnings = resolve_config_files(root)
+    stamp = (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
+
+    results: list[FileResult] = []
+    pending: list[tuple[FileResult, str]] = []
+    for path in files:
+        new_text, removals = strip_retired(_read_text(path))
+        if removals:
+            backup = path.with_name(f"{path.name}.{_BACKUP_TAG}-{stamp}")
+            result = FileResult(path, backup, removals)
+            pending.append((result, new_text))
+        else:
+            result = FileResult(path, None, [])
+        results.append(result)
+
+    if dry_run:
+        return results, warnings
+
+    replaced: list[tuple[Path, Path]] = []
+    failing = root
+    try:
+        for result, _ in pending:
+            failing = result.path
+            assert result.backup is not None
+            shutil.copy2(result.path, result.backup)
+        for result, new_text in pending:
+            failing = result.path
+            assert result.backup is not None
+            tmp = result.path.with_name(f"{result.path.name}.{os.getpid()}.tmp")
+            try:
+                tmp.write_bytes(new_text.encode("utf-8"))
+                shutil.copymode(result.path, tmp)
+                os.replace(tmp, result.path)
+            except OSError:
+                tmp.unlink(missing_ok=True)
+                raise
+            replaced.append((result.path, result.backup))
+    except OSError as err:
+        _restore(replaced)
+        raise MigrationError(f"cannot write {failing}: {err}; earlier files restored") from err
+    return results, warnings
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point; returns the process exit status."""
+    parser = argparse.ArgumentParser(
+        prog="python -m klipper_foci.config_migrate",
+        description="Remove options retired in foci 0.5.0 from a Klipper config tree.",
+    )
+    parser.add_argument("--config", default=_DEFAULT_CONFIG, help="root printer.cfg")
+    parser.add_argument("--dry-run", action="store_true", help="report without writing")
+    args = parser.parse_args(argv)
+
+    print("warning: stop Klipper before migrating the config.", file=sys.stderr)
+    try:
+        results, warnings = migrate(Path(args.config).expanduser(), dry_run=args.dry_run)
+    except MigrationError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    changed = [r for r in results if r.removals]
+    if not changed:
+        print("nothing to migrate")
+        return 0
+    for result in changed:
+        label = "would back up to" if args.dry_run else "backup"
+        print(f"{result.path}: {label} {result.backup}")
+        for removal in result.removals:
+            print(f"  removed [{removal.section}] {removal.key}")
+    if any(r.key == "stall_distance" for f in changed for r in f.removals):
+        print(
+            "note: stall_distance was removed; set stall_ceiling_mm and stall_margin_mm "
+            "to configure stall detection."
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

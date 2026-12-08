@@ -1,9 +1,19 @@
 """Tests for the retired-option filter used by the config migration."""
 
+import os
+from datetime import UTC, datetime
+
+import pytest
+
+from klipper_foci import config_migrate
 from klipper_foci.config_migrate import (
     RETIRED_GLOBAL_ONLY,
     RETIRED_KEYS,
+    MigrationError,
     Removal,
+    main,
+    migrate,
+    resolve_config_files,
     strip_retired,
 )
 
@@ -144,3 +154,125 @@ def test_only_newlines_split_lines():
     out, removals = strip_retired(text)
     assert out == "[foci]\n# a\x0c autotune_status: x\n# b\u2028 mode: y\n"
     assert removals == [Removal("foci", "mode", 4)]
+
+
+# --- include tree, transactional write and CLI ---
+
+NOW = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
+STAMP = "20261208T120000Z"
+DIRTY = "[foci stepper_x]\nrun_current: 2.3\nautotune_status: tuned\n"
+
+
+def test_includes_followed_with_globs_nested_and_cycles(tmp_path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "printer.cfg").write_text(
+        "[include a.cfg]\n[include sub/*.cfg]\n[include missing.cfg]\n"
+        "#*# <---------------------- SAVE_CONFIG ---------------------->\n"
+        "#*#\n#*# [include ignored.cfg]\n"
+    )
+    (tmp_path / "a.cfg").write_text("[include printer.cfg]\n")
+    (tmp_path / "sub" / "b.cfg").write_text("[include c.cfg]\n")
+    (tmp_path / "sub" / "c.cfg").write_text("[foci]\n")
+    files, warnings = resolve_config_files(tmp_path / "printer.cfg")
+    names = [f.name for f in files]
+    assert names == ["printer.cfg", "a.cfg", "b.cfg", "c.cfg"]
+    assert len(warnings) == 1
+    assert "missing.cfg" in warnings[0]
+
+
+def test_symlinked_config_edits_target_and_backs_up_beside_it(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "cfg").mkdir()
+    target = tmp_path / "real" / "printer.cfg"
+    target.write_text(DIRTY)
+    link = tmp_path / "cfg" / "printer.cfg"
+    link.symlink_to(target)
+    results, _ = migrate(link, now=NOW)
+    assert link.is_symlink()
+    assert "autotune_status" not in target.read_text()
+    assert results[0].backup == tmp_path / "real" / f"printer.cfg.bak-foci-0.5.0-{STAMP}"
+    assert results[0].backup.read_text() == DIRTY
+    assert list((tmp_path / "cfg").iterdir()) == [link]
+
+
+def test_backup_equals_original_and_file_rewritten(tmp_path):
+    cfg = tmp_path / "printer.cfg"
+    original = DIRTY.replace("\n", "\r\n").encode()
+    cfg.write_bytes(original)
+    results, _ = migrate(cfg, now=NOW)
+    backup = tmp_path / f"printer.cfg.bak-foci-0.5.0-{STAMP}"
+    assert backup.read_bytes() == original
+    assert cfg.read_bytes() == b"[foci stepper_x]\r\nrun_current: 2.3\r\n"
+    assert results[0].removals == [Removal("foci stepper_x", "autotune_status", 3)]
+
+
+def test_clean_file_not_backed_up_or_rewritten(tmp_path):
+    cfg = tmp_path / "printer.cfg"
+    cfg.write_text("[foci stepper_x]\nrun_current: 2.3\n")
+    os.utime(cfg, (1_000_000, 1_000_000))
+    results, _ = migrate(cfg, now=NOW)
+    assert cfg.stat().st_mtime == 1_000_000
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["printer.cfg"]
+    assert results[0].backup is None
+    assert results[0].removals == []
+
+
+def test_dry_run_reports_but_writes_nothing(tmp_path):
+    cfg = tmp_path / "printer.cfg"
+    cfg.write_text(DIRTY)
+    results, _ = migrate(cfg, dry_run=True, now=NOW)
+    assert cfg.read_text() == DIRTY
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["printer.cfg"]
+    assert len(results[0].removals) == 1
+
+
+def test_second_run_finds_nothing(tmp_path):
+    cfg = tmp_path / "printer.cfg"
+    cfg.write_text(DIRTY)
+    migrate(cfg, now=NOW)
+    results, _ = migrate(cfg, now=NOW)
+    assert all(not r.removals and r.backup is None for r in results)
+
+
+def test_failed_write_restores_already_replaced_files(tmp_path, monkeypatch):
+    first = tmp_path / "printer.cfg"
+    second = tmp_path / "extra.cfg"
+    first.write_text("[include extra.cfg]\n" + DIRTY)
+    second.write_text(DIRTY)
+    first_original = first.read_bytes()
+    real_replace = os.replace
+    calls = []
+
+    def flaky(src, dst):
+        calls.append(dst)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(config_migrate.os, "replace", flaky)
+    with pytest.raises(MigrationError) as exc:
+        migrate(first, now=NOW)
+    assert "extra.cfg" in str(exc.value)
+    assert first.read_bytes() == first_original
+    assert second.read_text() == DIRTY
+    assert (tmp_path / f"printer.cfg.bak-foci-0.5.0-{STAMP}").exists()
+    assert (tmp_path / f"extra.cfg.bak-foci-0.5.0-{STAMP}").exists()
+
+
+def test_main_reports_removals_and_stall_distance_warning(tmp_path, capsys):
+    cfg = tmp_path / "printer.cfg"
+    cfg.write_text("[foci stepper_x]\nstall_distance: 5\nautotune_status: tuned\n")
+    assert main(["--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert ".bak-foci-0.5.0-" in out
+    assert "removed [foci stepper_x] stall_distance" in out
+    assert "removed [foci stepper_x] autotune_status" in out
+    stall_lines = [
+        ln for ln in out.splitlines() if "stall_distance" in ln and "stall_ceiling_mm" in ln
+    ]
+    assert stall_lines and "stall_margin_mm" in stall_lines[0]
+
+
+def test_main_on_missing_config_fails(tmp_path, capsys):
+    assert main(["--config", str(tmp_path / "nope.cfg")]) != 0
+    assert capsys.readouterr().err.strip()
