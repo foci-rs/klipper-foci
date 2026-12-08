@@ -118,3 +118,29 @@ def test_crlf_line_endings_preserved():
 def test_no_retired_keys_returns_identical_text_and_no_removals():
     text = "[printer]\nkinematics: corexy\n\n[foci stepper_x]\nrun_current: 2\n"
     assert strip_retired(text) == (text, [])
+
+
+def test_header_with_trailing_comment_is_recognised():
+    text = "[foci stepper_x]\n[tmc2209 stepper_x] # c\nstall_distance: 1\n"
+    out, removals = strip_retired(text)
+    assert out == text
+    assert removals == []
+
+    out, removals = strip_retired("[foci] # c\nmode: x\n")
+    assert out == "[foci] # c\n"
+    assert removals == [Removal("foci", "mode", 2)]
+
+
+def test_header_with_trailing_comment_in_save_config_block():
+    text = MARKER + "#*# [tmc2209 stepper_x] ; c\n#*# stall_distance: 1\n"
+    text += "#*# [foci] # c\n#*# mode: x\n"
+    out, removals = strip_retired(text)
+    assert out == MARKER + "#*# [tmc2209 stepper_x] ; c\n#*# stall_distance: 1\n"
+    assert removals == [Removal("foci", "mode", 5)]
+
+
+def test_only_newlines_split_lines():
+    text = "[foci]\n# a\x0c autotune_status: x\n# b\u2028 mode: y\nmode: x\n"
+    out, removals = strip_retired(text)
+    assert out == "[foci]\n# a\x0c autotune_status: x\n# b\u2028 mode: y\n"
+    assert removals == [Removal("foci", "mode", 4)]

@@ -144,7 +144,8 @@ RETIRED_GLOBAL_ONLY: frozenset[str] = frozenset({"mode"})
 """Options removed only from the bare `[foci]` section."""
 
 _BLOCK_MARKER = re.compile(r"^#\*# <-+ SAVE_CONFIG -+>")
-_HEADER = re.compile(r"^\[(\S+)(?:\s+(\S.*?))?\]\s*$")
+_LINES = re.compile(r"[^\n]*\n|[^\n]+")
+_HEADER = re.compile(r"^\[(\S+)(?:\s+(\S.*?))?\]\s*(?:[#;].*)?$")
 _KEY = re.compile(r"^([^\s#;:=\[][^:=]*?)\s*[:=]")
 
 
@@ -195,7 +196,7 @@ def strip_retired(text: str) -> tuple[str, list[Removal]]:
         ):
             del out[section.header_index :]
 
-    for number, line in enumerate(text.splitlines(keepends=True), start=1):
+    for number, line in enumerate(_LINES.findall(text), start=1):
         if not in_block and _BLOCK_MARKER.match(line):
             close_section()
             in_block = True
