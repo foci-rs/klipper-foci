@@ -1,8 +1,14 @@
+#!/usr/bin/env python3
 """Strip options retired in foci 0.5.0 from Klipper config text and config trees.
 
 `strip_retired` is a pure text filter over foci sections. `migrate` and the command-line
 entry point apply it in place to a root config and its `[include]` tree, writing a backup
 beside each changed file and restoring earlier files if a write fails.
+
+Usage (standard library only; stop Klipper first):
+
+    python3 scripts/migrate_config.py [--config PATH] [--dry-run]
+    curl -fsSL <raw-url>/migrate_config.py | python3 - --dry-run
 """
 
 import argparse
@@ -426,7 +432,7 @@ def migrate(
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point; returns the process exit status."""
     parser = argparse.ArgumentParser(
-        prog="python -m klipper_foci.config_migrate",
+        prog="migrate_config.py",
         description="Remove options retired in foci 0.5.0 from a Klipper config tree.",
     )
     parser.add_argument("--config", default=_DEFAULT_CONFIG, help="root printer.cfg")

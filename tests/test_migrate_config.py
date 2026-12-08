@@ -1,21 +1,27 @@
 """Tests for the retired-option filter used by the config migration."""
 
+import importlib.util
 import os
+import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
-from klipper_foci import config_migrate
-from klipper_foci.config_migrate import (
-    RETIRED_GLOBAL_ONLY,
-    RETIRED_KEYS,
-    MigrationError,
-    Removal,
-    main,
-    migrate,
-    resolve_config_files,
-    strip_retired,
-)
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "migrate_config.py"
+_spec = importlib.util.spec_from_file_location("migrate_config", SCRIPT)
+config_migrate = importlib.util.module_from_spec(_spec)
+sys.modules["migrate_config"] = config_migrate
+_spec.loader.exec_module(config_migrate)
+
+RETIRED_GLOBAL_ONLY = config_migrate.RETIRED_GLOBAL_ONLY
+RETIRED_KEYS = config_migrate.RETIRED_KEYS
+MigrationError = config_migrate.MigrationError
+Removal = config_migrate.Removal
+main = config_migrate.main
+migrate = config_migrate.migrate
+resolve_config_files = config_migrate.resolve_config_files
+strip_retired = config_migrate.strip_retired
 
 MARKER = "#*# <---------------------- SAVE_CONFIG ---------------------->\n"
 
