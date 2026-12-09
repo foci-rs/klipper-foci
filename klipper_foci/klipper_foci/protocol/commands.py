@@ -175,8 +175,10 @@ class FociMcuCommands:
             "tmc_set_position_gains oid=%c position_p=%hu position_i=%hu"
             " velocity_p=%hu velocity_i=%hu"
         )
+        # Sent with a future clock; a shared queue would hold emergency_stop behind it.
         self.set_velocity_feedforward = mcu.lookup_command(
-            "tmc_set_velocity_feedforward_rpm oid=%c enable=%c gain_permille=%hu"
+            "tmc_set_velocity_feedforward_rpm oid=%c enable=%c gain_permille=%hu",
+            cq=mcu.alloc_command_queue(),
         )
         self.set_accel_feedforward = mcu.lookup_command(
             "tmc_set_accel_feedforward oid=%c enable=%c"

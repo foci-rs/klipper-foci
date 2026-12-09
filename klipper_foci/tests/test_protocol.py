@@ -1086,3 +1086,23 @@ def test_protocol_has_no_raw_register_methods():
     assert not hasattr(driver.protocol, "dev_tmc_write_register")
     assert not hasattr(driver.protocol.commands, "dev_tmc_read_register")
     assert not hasattr(driver.protocol.commands, "dev_tmc_write_register")
+
+
+def test_timed_velocity_feedforward_uses_its_own_command_queue():
+    class RecordingMCU(MockMCU):
+        def __init__(self):
+            super().__init__()
+            self.queues = {}
+
+        def lookup_command(self, fmt, cq=None):
+            self.queues[fmt.split(" ", 1)[0]] = cq
+            return super().lookup_command(fmt, cq=cq)
+
+    driver = make_driver()
+    mcu = RecordingMCU()
+
+    FociMcuCommands().bind(driver, mcu, driver.oid)
+
+    feedforward_queue = mcu.queues["tmc_set_velocity_feedforward_rpm"]
+    assert feedforward_queue is not None
+    assert feedforward_queue is not mcu.queues["foci_calibrate"]
